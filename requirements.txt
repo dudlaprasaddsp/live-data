@@ -3,3 +3,4 @@ websocket-client
 pyotp
 requests
 logzero
+yfinance
