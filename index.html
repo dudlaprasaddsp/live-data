@@ -203,7 +203,7 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
 <div id="tab-crypto" class="panel hidden">
   <div class="search-row" style="margin-bottom:10px;flex-wrap:wrap">
     <button id="cmode-G" class="btn-primary" onclick="setCryptoMode('G')">🟢 Crypto Gainers</button>
-    <button id="cmode-L" onclick="setCryptoMode('L')">🔴 Crypto Losers</button>
+    <button id="cmode-L" class="btn-primary" style="background:#131722;border-color:#2a2e39" onclick="setCryptoMode('L')">🔴 Crypto Losers</button>
     <button id="cmode-B" onclick="setCryptoMode('B')">Both</button>
     <select id="csort" onchange="renderCrypto()">
       <option value="pct_desc">Sort: % Move (High → Low)</option>
@@ -217,13 +217,26 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
   <div id="crypto-app"></div>
 </div>
 
-<!-- TAB 4: 20Y HISTORY (READS history_20y.json) -->
+<!-- TAB 4: 20Y HISTORY (WITH BAR REPLAY) -->
 <div id="tab-history" class="panel hidden">
   <div class="box">
     <h2>
-      <span>📈 20-Year Weekly History (from <code>history_20y.json</code>)</span>
-      <select id="h_sym" onchange="renderHistory()"></select>
+      <span>📈 20-Year History &amp; Bar Replay (<code>history_20y.json</code>)</span>
+      <select id="h_sym" onchange="resetReplay()"></select>
     </h2>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid #2a2e39;background:#181b25">
+      <button onclick="resetReplay()">⏮ Reset</button>
+      <button id="rp-play" class="btn-primary" onclick="toggleReplay()">▶ Play</button>
+      <button onclick="stepReplay()">⏭ +1 Bar</button>
+      <select id="rp-speed" onchange="if(RP_TIMER){stopReplay();startReplay()}">
+        <option value="250">1x</option>
+        <option value="120" selected>2x</option>
+        <option value="50">5x</option>
+        <option value="20">10x</option>
+      </select>
+      <input id="rp-slider" type="range" min="1" max="100" value="100" style="flex:1;min-width:140px" oninput="scrubReplay(this.value)">
+      <span id="rp-date" class="mut" style="font-size:11px;min-width:90px;text-align:right"></span>
+    </div>
     <div id="h_stats" class="grid" style="padding:10px;margin:0"></div>
     <div id="h_chart" style="padding:12px"></div>
   </div>
@@ -280,6 +293,7 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
 <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
 <script>
 let DATA=null, HIST=null, ACTIVE_TAB="terminal", ACTIVE_SYM=null, ACTIVE_TF="5", WL_TAB="ALL", SEL_SEC="ALL", SEL_CAP="ALL", BMODE="G", CMODE="G", LIMIT=50, TIMER=null;
+let RP_IDX=0, RP_TIMER=null;
 let PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]");
 let TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
 
@@ -343,6 +357,7 @@ function renderTFBar(){
 
 function showTab(id){
   ACTIVE_TAB=id;
+  if(id!=="history") stopReplay();
   ["terminal","buckets","crypto","history","calc","journal"].forEach(t=>{
     document.getElementById("tab-"+t).classList.toggle("hidden",t!==id);
     document.getElementById("tbtn-"+t).classList.toggle("active",t===id);
@@ -485,7 +500,16 @@ function renderWL(){
 }
 
 function setBucketMode(m){BMODE=m;["G","L","B"].forEach(x=>document.getElementById("bmode-"+x).classList.toggle("btn-primary",x===m));renderBuckets()}
-function setCryptoMode(m){CMODE=m;["G","L","B"].forEach(x=>document.getElementById("cmode-"+x).classList.toggle("btn-primary",x===m));renderCrypto()}
+function setCryptoMode(m){
+  CMODE=m;
+  ["G","L","B"].forEach(x=>{
+    const el=document.getElementById("cmode-"+x);
+    el.classList.toggle("btn-primary",x===m);
+    el.style.background=x===m?"#2962ff":"#131722";
+    el.style.borderColor=x===m?"#2962ff":"#2a2e39";
+  });
+  renderCrypto();
+}
 function sortList(list,sortKey,side){
   const copy=[...list];
   if(sortKey==="pct_desc") return copy.sort((a,b)=>Math.abs(b.pct||0)-Math.abs(a.pct||0));
@@ -523,6 +547,56 @@ function renderCrypto(){
   document.getElementById("crypto-app").innerHTML=buildBucketHTML((DATA.rows||[]).filter(r=>r.sector==="CRYPTO"),CMODE,true,(document.getElementById("csort")||{}).value||"pct_desc");
 }
 
+/* 20Y HISTORY + BAR REPLAY */
+function stopReplay(){
+  if(RP_TIMER){clearInterval(RP_TIMER);RP_TIMER=null;}
+  const btn=document.getElementById("rp-play");
+  if(btn) btn.textContent="▶ Play";
+}
+function startReplay(){
+  const obj=getHistObj();
+  if(!obj) return;
+  if(RP_IDX>=obj.bars.length) RP_IDX=1;
+  const speed=Number(document.getElementById("rp-speed").value||120);
+  document.getElementById("rp-play").textContent="⏸ Pause";
+  RP_TIMER=setInterval(()=>{
+    RP_IDX++;
+    if(RP_IDX>=obj.bars.length){
+      RP_IDX=obj.bars.length;
+      renderHistory();
+      stopReplay();
+      return;
+    }
+    renderHistory();
+  },speed);
+}
+function toggleReplay(){
+  if(RP_TIMER) stopReplay();
+  else startReplay();
+}
+function stepReplay(){
+  stopReplay();
+  const obj=getHistObj();
+  if(!obj) return;
+  if(RP_IDX<obj.bars.length) RP_IDX++;
+  renderHistory();
+}
+function resetReplay(){
+  stopReplay();
+  RP_IDX=2;
+  renderHistory();
+}
+function scrubReplay(val){
+  stopReplay();
+  RP_IDX=Number(val);
+  renderHistory();
+}
+function getHistObj(){
+  if(!HIST) return null;
+  const name=document.getElementById("h_sym").value;
+  const obj=(HIST.symbols||{})[name];
+  return (obj&&obj.bars&&obj.bars.length)?obj:null;
+}
 function loadHistory(){
   if(HIST){renderHistory();return;}
   document.getElementById("h_chart").innerHTML=`<div class="mut">Loading history_20y.json…</div>`;
@@ -533,6 +607,8 @@ function loadHistory(){
     HIST=d;
     const names=Object.keys(d.symbols||{});
     document.getElementById("h_sym").innerHTML=names.map(n=>`<option value="${n}">${n}</option>`).join('');
+    const first=getHistObj();
+    RP_IDX=first?first.bars.length:0;
     renderHistory();
   }).catch(e=>{
     document.getElementById("h_stats").innerHTML="";
@@ -540,21 +616,30 @@ function loadHistory(){
   });
 }
 function renderHistory(){
-  if(!HIST) return;
-  const name=document.getElementById("h_sym").value;
-  const obj=(HIST.symbols||{})[name];
-  if(!obj||!obj.bars||!obj.bars.length) return;
-  const bars=obj.bars, closes=bars.map(b=>b.c);
-  const first=closes[0], last=closes[closes.length-1], hi=Math.max(...bars.map(b=>b.h)), lo=Math.min(...bars.map(b=>b.l));
+  const obj=getHistObj();
+  if(!obj) return;
+  const allBars=obj.bars;
+  if(!RP_IDX||RP_IDX>allBars.length) RP_IDX=allBars.length;
+  const slider=document.getElementById("rp-slider");
+  slider.max=allBars.length;
+  slider.value=RP_IDX;
+
+  const bars=allBars.slice(0,Math.max(RP_IDX,2));
+  const closes=bars.map(b=>b.c);
+  const first=closes[0], cur=bars[bars.length-1], last=cur.c;
+  const hi=Math.max(...bars.map(b=>b.h)), lo=Math.min(...bars.map(b=>b.l));
   const ret=first>0?((last-first)/first*100).toFixed(1):"0.0";
+
+  document.getElementById("rp-date").textContent=cur.d;
   document.getElementById("h_stats").innerHTML=`
-    <div class="card"><div class="stat-lbl">Range</div><div class="stat-val" style="font-size:11px">${obj.from} → ${obj.to}</div></div>
-    <div class="card"><div class="stat-lbl">Start / Latest</div><div class="stat-val" style="font-size:11px">${fmt(first)} / ${fmt(last)}</div></div>
-    <div class="card"><div class="stat-lbl">20Y High / Low</div><div class="stat-val" style="font-size:11px">${fmt(hi)} / ${fmt(lo)}</div></div>
-    <div class="card"><div class="stat-lbl">Total Return</div><div class="stat-val ${ret>=0?'g':'r'}">${ret>=0?'+':''}${ret}%</div></div>`;
+    <div class="card"><div class="stat-lbl">Replay Date</div><div class="stat-val" style="font-size:11px">${obj.from} → ${cur.d}</div></div>
+    <div class="card"><div class="stat-lbl">Current Close</div><div class="stat-val ${last>=cur.o?'g':'r'}" style="font-size:12px">${fmt(last)}</div></div>
+    <div class="card"><div class="stat-lbl">High / Low (so far)</div><div class="stat-val" style="font-size:11px">${fmt(hi)} / ${fmt(lo)}</div></div>
+    <div class="card"><div class="stat-lbl">Return (so far)</div><div class="stat-val ${ret>=0?'g':'r'}">${ret>=0?'+':''}${ret}%</div></div>`;
+
   const W=800, H=240, minV=Math.min(...closes), maxV=Math.max(...closes), span=Math.max(maxV-minV,1);
-  const coords=closes.map((v,i)=>`${(i/(closes.length-1))*W},${H-((v-minV)/span)*H}`).join(" ");
-  document.getElementById("h_chart").innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:260px;display:block;background:#131722;border-radius:4px"><polyline fill="none" stroke="${last>=first?'#26a69a':'#ef5350'}" stroke-width="2" points="${coords}"/></svg><div class="mut" style="font-size:11px;margin-top:6px">${bars.length} weekly bars · Updated: ${HIST.updated_at}</div>`;
+  const coords=closes.map((v,i)=>`${(i/Math.max(closes.length-1,1))*W},${H-((v-minV)/span)*H}`).join(" ");
+  document.getElementById("h_chart").innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:260px;display:block;background:#131722;border-radius:4px"><polyline fill="none" stroke="${last>=first?'#26a69a':'#ef5350'}" stroke-width="2" points="${coords}"/></svg><div class="mut" style="font-size:11px;margin-top:6px">Bar ${RP_IDX} / ${allBars.length} · O:${fmt(cur.o)} H:${fmt(cur.h)} L:${fmt(cur.l)} C:${fmt(cur.c)}</div>`;
 }
 
 function calcRR(){
