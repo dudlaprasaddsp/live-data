@@ -436,7 +436,7 @@ function buildBucketHTML(items,mode,isCrypto,sortKey){
 }
 function renderBuckets(){
   if(!DATA) return;
-  renderBuckets && (document.getElementById("buckets-app").innerHTML=buildBucketHTML((DATA.rows||[]).filter(r=>r.sector!=="INDEX"&&r.sector!=="CRYPTO"),BMODE,false,(document.getElementById("bsort")||{}).value||"pct_desc"));
+  document.getElementById("buckets-app").innerHTML=buildBucketHTML((DATA.rows||[]).filter(r=>r.sector!=="INDEX"&&r.sector!=="CRYPTO"),BMODE,false,(document.getElementById("bsort")||{}).value||"pct_desc");
 }
 function renderCrypto(){
   if(!DATA) return;
@@ -499,7 +499,7 @@ function load(){
     document.getElementById("meta").textContent=`Updated: ${d.updated_at} | Auto-refresh: 60s`;
     renderTickerTape();
     if(!ACTIVE_SYM && (d.rows||[]).length){
-      const first=(d.rows||[]).find(x=>x.name==="Nifty 50")||d.rows[0];
+      const first=(d.rows||[]).find(x=>x.name==="BTC")||(d.rows||[]).find(x=>x.sector==="CRYPTO")||d.rows[0];
       selectSymbol(first.name);
     } else if(ACTIVE_TAB==="terminal") { renderWL(); }
     else if(ACTIVE_TAB==="buckets") { renderBuckets(); }
