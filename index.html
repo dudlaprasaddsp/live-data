@@ -24,6 +24,8 @@ h1{font-size:1.2rem;margin:0 0 3px}
 .bar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#232d45;margin:0 0 12px}
 .bar-g{background:#10b981}.bar-r{background:#ef4444}
 .controls{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:center}
+.search-wrap{display:flex;gap:5px;align-items:center;flex:1;min-width:200px}
+.search-wrap input{flex:1;min-width:120px}
 input,select,button{background:#131a2a;color:#e6ecf5;border:1px solid #232d45;border-radius:8px;padding:6px 10px;font-size:.78rem}
 button{cursor:pointer}
 button.active{background:#1d4ed8;border-color:#3b82f6}
@@ -58,7 +60,11 @@ a{color:#60a5fa;text-decoration:none}
 <div id="tab-scanner">
   <div id="top"></div>
   <div class="controls" id="controls" style="display:none">
-    <input id="q" placeholder="Search stock…" oninput="debouncedRender()">
+    <div class="search-wrap">
+      <input id="q" placeholder="Search stock, sector, or cap…" oninput="debouncedRender()" onkeydown="if(event.key==='Enter')doSearch()">
+      <button class="active" onclick="doSearch()">🔍 Search</button>
+      <button onclick="clearSearch()">✕</button>
+    </div>
     <select id="sort" onchange="LIMIT=40;render()">
       <option value="conf">Sort: Confluence (0-100)</option>
       <option value="strength">Sort: Intraday Score</option>
@@ -68,6 +74,7 @@ a{color:#60a5fa;text-decoration:none}
       <option value="vol_ratio">Sort: Vol Ratio</option>
     </select>
     <button onclick="exportScannerCSV()">⬇ Scan CSV</button>
+    <div id="capBtns" style="display:flex;flex-wrap:wrap;gap:5px;width:100%"></div>
     <div id="presetBtns" style="display:flex;flex-wrap:wrap;gap:5px;width:100%"></div>
     <div id="secBtns" style="display:flex;flex-wrap:wrap;gap:5px;width:100%"></div>
   </div>
@@ -159,7 +166,7 @@ a{color:#60a5fa;text-decoration:none}
 </div>
 
 <script>
-let DATA=null, ACTIVE_TAB="scanner", SEL_SEC="ALL", PRESET="ALL", BMODE="G", CMODE="G", LIMIT=40, SEARCH_TIMER=null;
+let DATA=null, ACTIVE_TAB="scanner", SEL_SEC="ALL", SEL_CAP="ALL", PRESET="ALL", BMODE="G", CMODE="G", LIMIT=40, SEARCH_TIMER=null;
 let PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]");
 let TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
 
@@ -184,6 +191,16 @@ function tv(name,sector){
 function debouncedRender(){
   clearTimeout(SEARCH_TIMER);
   SEARCH_TIMER=setTimeout(()=>{LIMIT=40;render();},180);
+}
+function doSearch(){
+  clearTimeout(SEARCH_TIMER);
+  LIMIT=40;
+  render();
+}
+function clearSearch(){
+  document.getElementById("q").value="";
+  LIMIT=40;
+  render();
 }
 function showTab(id){
   ACTIVE_TAB=id;
@@ -224,6 +241,7 @@ function buildBucketHTML(items, mode, isCrypto, sortKey){
       <div>
         <a href="${tv(r.name,r.sector)}" target="_blank"><b>${r.name}</b></a>
         <span class="tag">${r.sector||'NSE'}</span>
+        ${r.cap && (r.cap==='LARGE CAP'||r.cap==='MID CAP'||r.cap==='SMALL CAP') ? `<span class="tag">${r.cap.replace(' CAP','')}</span>` : ''}
         ${r.spike?'<span class="y">⚡</span>':''}
         <div style="color:#8b9bb4;font-size:.69rem;margin-top:2px">Vol: ${r.vol_ratio||1}x | Conf: ${r.conf??0} | ATR: ${r.atr_pct??'—'}%</div>
       </div>
@@ -281,7 +299,7 @@ function togglePin(name){
   render();
 }
 function trs(list){
-  if(!list.length)return '<tr><td colspan="12" style="color:#8b9bb4">No matching stocks</td></tr>';
+  if(!list.length)return '<tr><td colspan="13" style="color:#8b9bb4">No matching stocks</td></tr>';
   return list.map(r=>{
     const pinned=PINS.includes(r.name);
     const hc=(r.conf||0)>=75?'<span class="tag tag-hc">HC</span>':'';
@@ -289,9 +307,11 @@ function trs(list){
     const fvg=r.fvg?'<span class="tag tag-fvg">FVG</span>':'';
     const bos=r.bos?'<span class="tag tag-bos">BOS</span>':'';
     const ema=r.ema_trend==="UP"?'<span class="g">↑</span>':(r.ema_trend==="DOWN"?'<span class="r">↓</span>':'');
+    const capTxt=(r.cap==="LARGE CAP"||r.cap==="MID CAP"||r.cap==="SMALL CAP")?r.cap.replace(" CAP",""):"—";
     return `<tr>
       <td><span class="star" onclick="togglePin('${r.name}')">${pinned?'⭐':'☆'}</span><a href="${tv(r.name,r.sector)}" target="_blank"><b>${r.name}</b></a> ${ema}${r.spike?' <span class="y">⚡</span>':''}${hc}${orb}${fvg}${bos}</td>
       <td style="color:#8b9bb4">${r.sector||''}</td>
+      <td style="color:#8b9bb4">${capTxt}</td>
       <td>${curSym(r)}${fmt(r.ltp)}</td>
       <td class="${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</td>
       <td class="${(r.conf||0)>=75?'g':((r.conf||0)>=50?'y':'')}"><b>${r.conf??0}</b></td>
@@ -306,6 +326,7 @@ function trs(list){
   }).join('');
 }
 function setSec(s){SEL_SEC=s;LIMIT=40;render()}
+function setCap(c){SEL_CAP=c;LIMIT=40;render()}
 function setPreset(p){PRESET=p;LIMIT=40;render()}
 function loadMore(){LIMIT+=50;render()}
 function render(){
@@ -331,6 +352,7 @@ function render(){
       <div>
         <a href="${tv(r.name,r.sector)}" target="_blank"><b>${r.name}</b></a>
         <span class="tag">${r.sector||'NSE'}</span>
+        ${r.cap && (r.cap==='LARGE CAP'||r.cap==='MID CAP'||r.cap==='SMALL CAP') ? `<span class="tag">${r.cap.replace(' CAP','')}</span>` : ''}
         ${r.spike?'<span class="y">⚡</span>':''}
         <div style="color:#8b9bb4;font-size:.69rem;margin-top:2px">OB: ${r.ob_zone||'—'} | Vol: ${r.vol_ratio||1}x</div>
       </div>
@@ -366,13 +388,17 @@ function render(){
     ${secCards?`<div class="box"><h2><span>📊 Sector Flow (Tap to Filter)</span><span style="color:#8b9bb4;font-weight:400">${SEL_SEC}</span></h2><div class="grid" style="padding:8px;margin:0">${secCards}</div></div>`:''}
   `;
 
+  if(SEL_CAP!=="ALL")stk=stk.filter(r=>r.cap===SEL_CAP);
   if(SEL_SEC!=="ALL")stk=stk.filter(r=>r.sector===SEL_SEC);
-  if(q)stk=stk.filter(r=>r.name.toUpperCase().includes(q)||(r.sector||"").toUpperCase().includes(q));
+  if(q)stk=stk.filter(r=>r.name.toUpperCase().includes(q)||(r.sector||"").toUpperCase().includes(q)||(r.cap||"").toUpperCase().includes(q));
   if(PRESET==="HC")stk=stk.filter(r=>(r.conf||0)>=75);
   else if(PRESET==="ORB")stk=stk.filter(r=>r.orb&&r.orb!=="—");
   else if(PRESET==="FVGBOS")stk=stk.filter(r=>r.fvg||r.bos);
   else if(PRESET==="SPIKE")stk=stk.filter(r=>r.spike);
   else if(PRESET==="RSI")stk=stk.filter(r=>r.rsi>=70||r.rsi<=30);
+
+  const caps=[["ALL","All Caps"],["LARGE CAP","Large Cap"],["MID CAP","Mid Cap"],["SMALL CAP","Small Cap"]];
+  document.getElementById("capBtns").innerHTML=caps.map(([k,l])=>`<button class="${SEL_CAP===k?'active':''}" onclick="setCap('${k}')">${l}</button>`).join('');
 
   const presets=[["ALL","All"],["HC","🔥 High Conv (≥75)"],["ORB","🚀 ORB"],["FVGBOS","FVG / BOS"],["SPIKE","⚡ Spikes"],["RSI","RSI 70/30"]];
   document.getElementById("presetBtns").innerHTML=presets.map(([k,l])=>`<button class="${PRESET===k?'active':''}" onclick="setPreset('${k}')">${l}</button>`).join('');
@@ -387,7 +413,7 @@ function render(){
   const bullShown=bull.slice(0,LIMIT);
   const bearShown=bear.slice(0,LIMIT);
 
-  const head=`<tr><th>Stock (Chart)</th><th>Sector</th><th>LTP</th><th>Chg%</th><th>Conf</th><th>Score</th><th>ATR%</th><th>RSI</th><th>VWAP</th><th>5m OB</th><th>S1 / PP / R1</th><th></th></tr>`;
+  const head=`<tr><th>Stock (Chart)</th><th>Sector</th><th>Cap</th><th>LTP</th><th>Chg%</th><th>Conf</th><th>Score</th><th>ATR%</th><th>RSI</th><th>VWAP</th><th>5m OB</th><th>S1 / PP / R1</th><th></th></tr>`;
   document.getElementById("app").innerHTML=`
     ${pinned.length?`<div class="box"><h2><span>⭐ Pinned Watchlist</span><span class="y">${pinned.length}</span></h2><table>${head}${trs(pinned)}</table></div>`:''}
     <div class="box"><h2><span>🟢 Bullish Strength Board</span><span class="g">${bullShown.length} / ${bull.length}</span></h2><table>${head}${trs(bullShown)}</table>${bull.length>LIMIT?`<button class="more-btn" onclick="loadMore()">Show More (${bull.length-LIMIT} left)</button>`:''}</div>
@@ -397,8 +423,8 @@ function render(){
 
 function exportScannerCSV(){
   if(!DATA)return;
-  const rows=[["Name","Sector","LTP","Pct","Conf","Strength","Swing","ATR_Pct","RSI","VWAP","ORB","FVG","BOS","OB","S1","PP","R1"],
-    ...(DATA.rows||[]).map(r=>[r.name,r.sector,r.ltp,r.pct,r.conf,r.strength,r.swing,r.atr_pct,r.rsi,r.vwap_side,r.orb,r.fvg,r.bos,`"${r.ob_zone}"`,r.s1,r.pp,r.r1])];
+  const rows=[["Name","Sector","Cap","LTP","Pct","Conf","Strength","Swing","ATR_Pct","RSI","VWAP","ORB","FVG","BOS","OB","S1","PP","R1"],
+    ...(DATA.rows||[]).map(r=>[r.name,r.sector,r.cap||"",r.ltp,r.pct,r.conf,r.strength,r.swing,r.atr_pct,r.rsi,r.vwap_side,r.orb,r.fvg,r.bos,`"${r.ob_zone}"`,r.s1,r.pp,r.r1])];
   const blob=new Blob([rows.map(r=>r.join(",")).join("\n")],{type:"text/csv"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="vara_scan.csv";a.click();
 }
