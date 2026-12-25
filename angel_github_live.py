@@ -1,13 +1,12 @@
 import datetime
 import os
-import time
 
 import pyotp
 import requests
 import yfinance as yf
 from SmartApi import SmartConnect
 
-# ---------- READ SECRETS FROM GITHUB ----------
+# ---------- SECRETS FROM GITHUB ----------
 API_KEY = os.environ.get("ANGEL_API_KEY", "").strip()
 CLIENT_CODE = os.environ.get("ANGEL_CLIENT_CODE", "").strip()
 MPIN = os.environ.get("ANGEL_MPIN", "").strip()
@@ -16,7 +15,7 @@ TOTP_SECRET = "".join(os.environ.get("ANGEL_TOTP_SECRET", "").split()).upper()
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "@varastockmarketupdates").strip()
 
-# ---------- NSE TOKENS (FOR ANGEL ONE) ----------
+# ---------- TRACKED NSE STOCKS & INDICES ----------
 NSE_TOKENS = {
     "Nifty 50": "99926000",
     "Nifty Bank": "99926009",
@@ -29,7 +28,6 @@ NSE_TOKENS = {
     "ITC": "1660",
 }
 
-# ---------- YAHOO FINANCE FALLBACK TICKERS ----------
 YF_TICKERS = {
     "Nifty 50": "^NSEI",
     "Nifty Bank": "^NSEBANK",
@@ -45,60 +43,55 @@ YF_TICKERS = {
 
 def send_telegram(message):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print("Telegram secrets missing. Message output:")
         print(message)
         return
+
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     r = requests.post(
         url,
         json={"chat_id": TELEGRAM_CHAT_ID, "text": message, "parse_mode": "HTML"},
         timeout=20,
     )
-    r.raise_for_status()
+    if not r.ok:
+        print(f"Telegram API error ({r.status_code}): {r.text}")
+        print(
+            "FIX: Open Telegram -> your channel (@varastockmarketupdates) -> "
+            "Administrators -> Add @VaraLive_data_bot -> enable 'Post Messages'."
+        )
+        r.raise_for_status()
+    print("Message posted to Telegram successfully!")
 
 
 def fetch_via_angel():
-    """Try logging in and fetching live quotes from Angel One SmartAPI."""
+    """Try Angel One SmartAPI once with a fast 10s timeout."""
     if not (API_KEY and CLIENT_CODE and MPIN and len(TOTP_SECRET) >= 16):
-        raise ValueError("Missing Angel One credentials or TOTP secret is shorter than 16 chars.")
+        raise ValueError("Missing Angel One secrets or invalid TOTP secret length.")
 
-    obj = SmartConnect(api_key=API_KEY, timeout=30)
+    obj = SmartConnect(api_key=API_KEY, timeout=10)
     totp = pyotp.TOTP(TOTP_SECRET).now()
-
-    session = None
-    last_err = None
-    for attempt in range(2):
-        try:
-            session = obj.generateSession(CLIENT_CODE, MPIN, totp)
-            if session and session.get("status"):
-                break
-        except Exception as e:
-            last_err = e
-            print(f"Angel One login attempt {attempt + 1} failed: {e}")
-            time.sleep(3)
+    session = obj.generateSession(CLIENT_CODE, MPIN, totp)
 
     if not session or not session.get("status"):
-        raise RuntimeError(f"Angel One login failed: {last_err or session}")
+        raise RuntimeError(f"Angel One login failed: {session}")
 
-    token_list = list(NSE_TOKENS.values())
-    resp = obj.getMarketData(mode="FULL", exchangeTokens={"NSE": token_list})
+    resp = obj.getMarketData(mode="FULL", exchangeTokens={"NSE": list(NSE_TOKENS.values())})
     if not resp.get("status") or not resp.get("data", {}).get("fetched"):
-        raise RuntimeError(f"Angel One market data failed: {resp}")
+        raise RuntimeError(f"Angel One data error: {resp}")
 
     token_to_name = {v: k for k, v in NSE_TOKENS.items()}
     rows = []
     for item in resp["data"]["fetched"]:
         tok = str(item.get("symbolToken", ""))
         name = token_to_name.get(tok, item.get("tradingSymbol", tok))
-        rows.append(
-            {
-                "name": name,
-                "ltp": float(item.get("ltp", 0)),
-                "high": float(item.get("high", 0)),
-                "low": float(item.get("low", 0)),
-                "vol": int(item.get("tradeVolume", 0)),
-                "pct": float(item.get("percentChange", 0)),
-            }
-        )
+        rows.append({
+            "name": name,
+            "ltp": float(item.get("ltp", 0)),
+            "high": float(item.get("high", 0)),
+            "low": float(item.get("low", 0)),
+            "vol": int(item.get("tradeVolume", 0)),
+            "pct": float(item.get("percentChange", 0)),
+        })
 
     try:
         obj.terminateSession(CLIENT_CODE)
@@ -109,7 +102,7 @@ def fetch_via_angel():
 
 
 def fetch_via_yfinance():
-    """Fallback: fetch latest H/L/Vol from Yahoo Finance if Angel One times out."""
+    """Fast fallback using Yahoo Finance when Angel One blocks GitHub's cloud IP."""
     rows = []
     for name, sym in YF_TICKERS.items():
         try:
@@ -120,16 +113,15 @@ def fetch_via_yfinance():
             ltp = float(last["Close"])
             prev = float(hist["Close"].iloc[-2]) if len(hist) >= 2 else ltp
             pct = ((ltp - prev) / prev * 100.0) if prev else 0.0
-            rows.append(
-                {
-                    "name": name,
-                    "ltp": ltp,
-                    "high": float(last["High"]),
-                    "low": float(last["Low"]),
-                    "vol": int(last["Volume"]) if last["Volume"] == last["Volume"] else 0,
-                    "pct": pct,
-                }
-            )
+            vol = int(last["Volume"]) if last["Volume"] == last["Volume"] else 0
+            rows.append({
+                "name": name,
+                "ltp": ltp,
+                "high": float(last["High"]),
+                "low": float(last["Low"]),
+                "vol": vol,
+                "pct": pct,
+            })
         except Exception as e:
             print(f"yfinance error for {name}: {e}")
     return rows, "Yahoo Finance (Fallback — Angel One blocked GitHub IP)"
@@ -142,11 +134,11 @@ def main():
     try:
         rows, source = fetch_via_angel()
     except Exception as e:
-        print(f"Switching to Yahoo Finance fallback: {e}")
+        print(f"Angel One unreachable from GitHub ({e}). Switching to Yahoo Finance fallback...")
         rows, source = fetch_via_yfinance()
 
     if not rows:
-        raise RuntimeError("Both Angel One and Yahoo Finance returned empty data.")
+        raise RuntimeError("No market data fetched from either source.")
 
     lines = [f"<b>LIVE NSE PULSE | {stamp}</b>\n"]
     for r in rows:
