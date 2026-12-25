@@ -135,6 +135,25 @@ def load_all_nse_bse_tickers():
     return tickers
 
 
+def get_cap_category(symbol, sector):
+    """Classifies Indian stocks into LARGE CAP, MID CAP, or SMALL CAP using market cap in Crores."""
+    if sector in ("INDEX", "GLOBAL", "COMMODITY", "FOREX", "CRYPTO"):
+        return sector
+    try:
+        info = yf.Ticker(symbol).fast_info
+        mcap = getattr(info, "market_cap", 0) or 0
+        mcap_cr = mcap / 1e7  # 1 Crore = 10,000,000 INR
+        if mcap_cr >= 67000:
+            return "LARGE CAP"
+        elif mcap_cr >= 20000:
+            return "MID CAP"
+        elif mcap_cr > 0:
+            return "SMALL CAP"
+    except Exception:
+        pass
+    return "OTHER"
+
+
 def load_previous_snapshot():
     try:
         with open("data.json", "r", encoding="utf-8") as f:
@@ -389,7 +408,6 @@ def fetch_all():
     all_syms = [sym for _, (sym, _) in items]
     daily_map = {}
 
-    # Fast batch daily download (chunks of 150)
     chunk_size = 150
     for i in range(0, len(all_syms), chunk_size):
         chunk = all_syms[i : i + chunk_size]
@@ -414,26 +432,25 @@ def fetch_all():
         except Exception as e:
             print(f"Batch download error ({i}-{i + chunk_size}): {e}")
 
-    # Score all downloaded symbols on daily OHLCV
     for sym, hist_d in daily_map.items():
         name, sector = sym_to_meta[sym]
         try:
             m = calc_metrics(hist_d, None)
             m["name"] = name
             m["sector"] = sector
+            m["cap"] = sector if sector in ("INDEX", "GLOBAL", "COMMODITY", "FOREX", "CRYPTO") else "OTHER"
             m["_sym"] = sym
             rows.append(m)
         except Exception:
             continue
 
-    # Enrich Top 40 movers + key Crypto (BTC, ETH, SOL) with 5-minute OB / FVG / BOS / ORB / VWAP
     stocks = [r for r in rows if r["sector"] not in ("INDEX",)]
     top_bull = sorted(stocks, key=lambda x: x["strength"], reverse=True)[:18]
     top_bear = sorted(stocks, key=lambda x: x["strength"])[:18]
     top_spikes = sorted(stocks, key=lambda x: x["vol_ratio"], reverse=True)[:10]
     enrich_names = {r["name"] for r in (top_bull + top_bear + top_spikes)} | {"BTC", "ETH", "SOL"}
 
-    print(f"Enriching {len(enrich_names)} top movers with 5m OB/FVG/BOS/ORB/VWAP...")
+    print(f"Enriching {len(enrich_names)} top movers with 5m OB/FVG/BOS/ORB/VWAP + Market Cap...")
     for r in rows:
         if r["name"] in enrich_names:
             try:
@@ -442,12 +459,15 @@ def fetch_all():
                     updated = calc_metrics(daily_map[r["_sym"]], hist_5m)
                     updated["name"] = r["name"]
                     updated["sector"] = r["sector"]
+                    updated["cap"] = get_cap_category(r["_sym"], r["sector"])
                     r.update(updated)
+                else:
+                    r["cap"] = get_cap_category(r["_sym"], r["sector"])
             except Exception:
                 pass
         r.pop("_sym", None)
 
-    return rows, f"Yahoo Finance ({len(stocks)} NSE/BSE, Global & Crypto | 5m OB on Top Movers)"
+    return rows, f"Yahoo Finance ({len(stocks)} NSE/BSE, Global & Crypto | Cap & 5m OB on Top Movers)"
 
 
 def calc_sectors(stocks):
@@ -537,8 +557,9 @@ def main():
         if r["bos"]:
             tags += " [BOS]"
         sym_cur = "$" if r.get("sector") in ("CRYPTO", "GLOBAL", "COMMODITY") else ("₹" if r.get("sector") != "FOREX" else "")
+        cap_tag = f" | {r.get('cap')}" if r.get("cap") in ("LARGE CAP", "MID CAP", "SMALL CAP") else ""
         return (
-            f"• <b>{r['name']}</b> [{r.get('sector','')}]: {sym_cur}{r['ltp']:,.2f} ({r['pct']:+.2f}%) | "
+            f"• <b>{r['name']}</b> [{r.get('sector','')}{cap_tag}]: {sym_cur}{r['ltp']:,.2f} ({r['pct']:+.2f}%) | "
             f"Conf: <b>{r['conf']}</b> | ATR: {r['atr_pct']}%{tags}\n"
             f"  OB: {r['ob_zone']} | PP: {r['pp']} | S1: {r['s1']} | R1: {r['r1']}"
         )
