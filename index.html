@@ -5,50 +5,270 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vara Live Market Pulse</title>
 <style>
-body{margin:0;padding:14px;background:#0b0f19;color:#e6ecf5;font-family:system-ui,sans-serif;max-width:960px;margin:auto}
-h1{font-size:1.2rem;margin:0 0 4px}
-.sub{color:#8b9bb4;font-size:.82rem;margin-bottom:14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:16px}
-.card{background:#131a2a;border:1px solid #232d45;border-radius:10px;padding:10px;text-align:center}
-.lbl{font-size:.72rem;color:#8b9bb4;text-transform:uppercase}
-.val{font-size:1.15rem;font-weight:700;margin-top:3px}
-.g{color:#10b981}.r{color:#ef4444}.y{color:#f59e0b}
+body{margin:0;padding:12px;background:#0b0f19;color:#e6ecf5;font-family:system-ui,sans-serif;max-width:1100px;margin:auto}
+h1{font-size:1.2rem;margin:0 0 3px}
+.sub{color:#8b9bb4;font-size:.8rem;margin-bottom:10px}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.tab{background:#131a2a;color:#e6ecf5;border:1px solid #232d45;border-radius:8px;padding:7px 12px;font-size:.82rem;cursor:pointer}
+.tab.active{background:#1d4ed8;border-color:#3b82f6}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;margin-bottom:12px}
+.card{background:#131a2a;border:1px solid #232d45;border-radius:10px;padding:9px;text-align:center}
+.lbl{font-size:.68rem;color:#8b9bb4;text-transform:uppercase}
+.val{font-size:1.05rem;font-weight:700;margin-top:2px}
+.g{color:#10b981}.r{color:#ef4444}.y{color:#f59e0b}.b{color:#60a5fa}
+.tag{display:inline-block;padding:1px 5px;border-radius:4px;font-size:.66rem;font-weight:700;margin-left:3px;background:#232d45;color:#e6ecf5}
+.tag-fvg{background:rgba(59,130,246,.22);color:#93c5fd}
+.tag-bos{background:rgba(245,158,11,.22);color:#fcd34d}
+.bar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#232d45;margin:0 0 12px}
+.bar-g{background:#10b981}.bar-r{background:#ef4444}
+.controls{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;align-items:center}
+input,select,button{background:#131a2a;color:#e6ecf5;border:1px solid #232d45;border-radius:8px;padding:7px 10px;font-size:.8rem}
+button{cursor:pointer}
+button.active{background:#1d4ed8;border-color:#3b82f6}
 .box{background:#131a2a;border:1px solid #232d45;border-radius:10px;margin-bottom:14px;overflow-x:auto}
-.box h2{font-size:.9rem;margin:0;padding:10px 12px;border-bottom:1px solid #232d45}
-table{width:100%;border-collapse:collapse;font-size:.82rem}
-th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #232d45;white-space:nowrap}
-th{color:#8b9bb4;font-size:.72rem;text-transform:uppercase}
+.box h2{font-size:.88rem;margin:0;padding:10px 12px;border-bottom:1px solid #232d45;display:flex;justify-content:space-between;align-items:center}
+table{width:100%;border-collapse:collapse;font-size:.79rem}
+th,td{padding:8px 8px;text-align:left;border-bottom:1px solid #232d45;white-space:nowrap}
+th{color:#8b9bb4;font-size:.68rem;text-transform:uppercase}
+a{color:#60a5fa;text-decoration:none}
+.star{cursor:pointer;font-size:.95rem;margin-right:4px;user-select:none}
+.form-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;padding:12px}
+.foot{text-align:center;font-size:.75rem;color:#8b9bb4;margin:16px 0 6px}
+.hidden{display:none}
 </style>
 </head>
 <body>
 <h1>Vara Live Market Pulse</h1>
 <div class="sub" id="meta">Loading data.json…</div>
-<div id="app"></div>
+
+<div class="tabs">
+  <button class="tab active" onclick="showTab('scanner',this)">📊 Live Scanner</button>
+  <button class="tab" onclick="showTab('calc',this)">🧮 R:R Calculator</button>
+  <button class="tab" onclick="showTab('journal',this)">📓 Trading Journal</button>
+</div>
+
+<!-- SCANNER TAB -->
+<div id="tab-scanner">
+  <div id="top"></div>
+  <div class="controls" id="controls" style="display:none">
+    <input id="q" placeholder="Search stock…" oninput="render()">
+    <select id="sort" onchange="render()">
+      <option value="strength">Sort: Intraday Score</option>
+      <option value="swing">Sort: Swing Score</option>
+      <option value="pct">Sort: % Change</option>
+      <option value="rsi">Sort: RSI(14)</option>
+      <option value="vol_ratio">Sort: Vol Ratio</option>
+    </select>
+    <div id="secBtns" style="display:flex;flex-wrap:wrap;gap:5px"></div>
+  </div>
+  <div id="app"></div>
+</div>
+
+<!-- CALCULATOR TAB -->
+<div id="tab-calc" class="hidden">
+  <div class="box">
+    <h2>🧮 Position Size &amp; Risk-Reward Calculator</h2>
+    <div class="form-row">
+      <input id="c_cap" type="number" placeholder="Capital (₹)" value="100000" oninput="calcRR()">
+      <input id="c_risk" type="number" step="0.1" placeholder="Risk %" value="1" oninput="calcRR()">
+      <input id="c_entry" type="number" step="0.05" placeholder="Entry (₹)" value="1000" oninput="calcRR()">
+      <input id="c_sl" type="number" step="0.05" placeholder="Stop Loss S1 (₹)" value="985" oninput="calcRR()">
+      <input id="c_tgt" type="number" step="0.05" placeholder="Target R1 (₹)" value="1030" oninput="calcRR()">
+    </div>
+    <div class="grid" style="padding:0 12px 12px;margin:0" id="c_out"></div>
+  </div>
+</div>
+
+<!-- JOURNAL TAB -->
+<div id="tab-journal" class="hidden">
+  <div class="box">
+    <h2><span>📓 Log Trade (Saved in Browser)</span><button onclick="exportCSV()">Export CSV</button></h2>
+    <div class="form-row">
+      <input id="j_sym" placeholder="Stock (e.g. SBIN)">
+      <select id="j_side"><option>LONG</option><option>SHORT</option></select>
+      <input id="j_entry" type="number" step="0.05" placeholder="Entry ₹">
+      <input id="j_exit" type="number" step="0.05" placeholder="Exit ₹">
+      <input id="j_qty" type="number" placeholder="Qty" value="1">
+      <input id="j_note" placeholder="Tag (e.g. 5m OB)">
+      <button class="active" onclick="addTrade()">+ Add Trade</button>
+    </div>
+  </div>
+  <div class="grid" id="j_stats"></div>
+  <div class="box">
+    <h2><span>Trade History</span><button onclick="clearTrades()">Clear All</button></h2>
+    <table>
+      <thead><tr><th>Date</th><th>Stock</th><th>Side</th><th>Entry</th><th>Exit</th><th>Qty</th><th>P&amp;L</th><th>Tag</th><th></th></tr></thead>
+      <tbody id="j_rows"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="foot">
+  Chart zones inferred from OHLCV &amp; 5m candles — not real institutional orders. |
+  <a href="https://dudla-2.myshopify.com" target="_blank">Vara Store</a>
+</div>
+
 <script>
+let DATA=null, SEL_SEC="ALL";
+let PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]");
+let TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
+
 function fmt(n){return Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}
-function trs(list){
-  if(!list.length)return '<tr><td colspan="5" style="color:#8b9bb4">None</td></tr>';
-  return list.map(r=>`<tr><td><b>${r.name}</b>${r.spike?' ⚡':''}</td><td>₹${fmt(r.ltp)}</td><td class="${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</td><td class="${r.strength>=0?'g':'r'}"><b>${r.strength>=0?'+':''}${r.strength}</b></td><td>${r.ob_zone||'—'}</td></tr>`).join('');
+function tv(name){return `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(name)}`}
+function showTab(id,el){
+  ["scanner","calc","journal"].forEach(t=>document.getElementById("tab-"+t).classList.toggle("hidden",t!==id));
+  document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
+  el.classList.add("active");
+  if(id==="calc")calcRR();
+  if(id==="journal")renderJournal();
 }
-fetch("data.json?t="+Date.now()).then(r=>r.json()).then(d=>{
-  document.getElementById("meta").textContent=`Updated: ${d.updated_at} | ${d.source}`;
-  const rows=d.rows||[];
+function togglePin(name){
+  PINS=PINS.includes(name)?PINS.filter(x=>x!==name):[...PINS,name];
+  localStorage.setItem("vara_pins",JSON.stringify(PINS));
+  render();
+}
+function trs(list){
+  if(!list.length)return '<tr><td colspan="10" style="color:#8b9bb4">No matching stocks</td></tr>';
+  return list.map(r=>{
+    const pinned=PINS.includes(r.name);
+    const fvg=r.fvg?'<span class="tag tag-fvg">FVG</span>':'';
+    const bos=r.bos?'<span class="tag tag-bos">BOS</span>':'';
+    const ema=r.ema_trend==="UP"?'<span class="g">↑</span>':(r.ema_trend==="DOWN"?'<span class="r">↓</span>':'');
+    return `<tr>
+      <td><span class="star" onclick="togglePin('${r.name}')">${pinned?'⭐':'☆'}</span><a href="${tv(r.name)}" target="_blank"><b>${r.name}</b></a> ${ema}${r.spike?' <span class="y">⚡</span>':''}${fvg}${bos}</td>
+      <td style="color:#8b9bb4">${r.sector||''}</td>
+      <td>₹${fmt(r.ltp)}</td>
+      <td class="${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</td>
+      <td class="${r.strength>=0?'g':'r'}"><b>${r.strength>=0?'+':''}${r.strength}</b></td>
+      <td class="${(r.swing||0)>=0?'g':'r'}">${(r.swing||0)>=0?'+':''}${r.swing??0}</td>
+      <td>${r.rsi??'—'}</td>
+      <td>${r.vwap_side==='ABOVE'?'<span class="g">Above</span>':(r.vwap_side==='BELOW'?'<span class="r">Below</span>':'—')}</td>
+      <td>${r.ob_zone||'—'}</td>
+      <td style="color:#8b9bb4">${r.s1??'—'} / ${r.r1??'—'} / ${r.r2??'—'}</td>
+    </tr>`;
+  }).join('');
+}
+function setSec(s){SEL_SEC=s;render()}
+function render(){
+  if(!DATA)return;
+  const rows=DATA.rows||[];
   const idx=rows.filter(r=>r.name.startsWith("Nifty"));
-  const stk=rows.filter(r=>!r.name.startsWith("Nifty"));
-  const bull=stk.filter(r=>r.strength>0).sort((a,b)=>b.strength-a.strength);
-  const bear=stk.filter(r=>r.strength<0).sort((a,b)=>a.strength-b.strength);
-  document.getElementById("app").innerHTML=`
+  let stk=rows.filter(r=>!r.name.startsWith("Nifty"));
+  const q=(document.getElementById("q").value||"").trim().toUpperCase();
+  const sortBy=document.getElementById("sort").value;
+
+  const bullAll=stk.filter(r=>r.strength>0).length;
+  const bearAll=stk.filter(r=>r.strength<0).length;
+  const totalBB=Math.max(bullAll+bearAll,1);
+  const bPct=Math.round((bullAll/totalBB)*100), rPct=100-bPct;
+
+  const secCards=(DATA.sectors||[]).map(s=>`<div class="card" style="cursor:pointer" onclick="setSec('${s.sector}')"><div class="lbl">${s.sector}</div><div class="val ${s.avg_score>=0?'g':'r'}">${s.avg_score>=0?'+':''}${s.avg_score}</div></div>`).join('');
+  document.getElementById("top").innerHTML=`
     <div class="grid">
       ${idx.map(i=>`<div class="card"><div class="lbl">${i.name}</div><div class="val ${i.pct>=0?'g':'r'}">₹${fmt(i.ltp)}</div><div class="lbl ${i.pct>=0?'g':'r'}">${i.pct>=0?'+':''}${i.pct}%</div></div>`).join('')}
-      <div class="card"><div class="lbl">Bullish</div><div class="val g">${bull.length}</div></div>
-      <div class="card"><div class="lbl">Bearish</div><div class="val r">${bear.length}</div></div>
-      <div class="card"><div class="lbl">Spikes ⚡</div><div class="val y">${d.breadth?.spikes??0}</div></div>
+      <div class="card"><div class="lbl">Bullish</div><div class="val g">${bullAll} (${bPct}%)</div></div>
+      <div class="card"><div class="lbl">Bearish</div><div class="val r">${bearAll} (${rPct}%)</div></div>
+      <div class="card"><div class="lbl">Spikes ⚡</div><div class="val y">${DATA.breadth?.spikes??0}</div></div>
+      <div class="card"><div class="lbl">FVG / BOS</div><div class="val b">${DATA.breadth?.fvg??0} / ${DATA.breadth?.bos??0}</div></div>
     </div>
-    <div class="box"><h2>🟢 Bullish Strength Board (${bull.length})</h2><table><tr><th>Stock</th><th>LTP</th><th>Chg%</th><th>Score</th><th>5m OB</th></tr>${trs(bull)}</table></div>
-    <div class="box"><h2>🔴 Bearish Strength Board (${bear.length})</h2><table><tr><th>Stock</th><th>LTP</th><th>Chg%</th><th>Score</th><th>5m OB</th></tr>${trs(bear)}</table></div>`;
-}).catch(e=>{
-  document.getElementById("app").innerHTML=`<div class="card" style="color:#ef4444">Error loading data.json: ${e.message}</div>`;
-});
+    <div class="bar"><div class="bar-g" style="width:${bPct}%"></div><div class="bar-r" style="width:${rPct}%"></div></div>
+    ${secCards?`<div class="box"><h2><span>📊 Sector Flow (Tap to Filter)</span><span style="color:#8b9bb4;font-weight:400">${SEL_SEC}</span></h2><div class="grid" style="padding:8px;margin:0">${secCards}</div></div>`:''}
+  `;
+
+  if(SEL_SEC!=="ALL")stk=stk.filter(r=>r.sector===SEL_SEC);
+  if(q)stk=stk.filter(r=>r.name.toUpperCase().includes(q)||(r.sector||"").toUpperCase().includes(q));
+
+  const pinned=stk.filter(r=>PINS.includes(r.name));
+  const spikes=stk.filter(r=>r.spike).sort((a,b)=>(b.vol_ratio||0)-(a.vol_ratio||0));
+  const bull=stk.filter(r=>r.strength>0).sort((a,b)=>(b[sortBy]||0)-(a[sortBy]||0));
+  const bear=stk.filter(r=>r.strength<0).sort((a,b)=>sortBy==="strength"||sortBy==="pct"?(a[sortBy]||0)-(b[sortBy]||0):(b[sortBy]||0)-(a[sortBy]||0));
+
+  const secs=["ALL",...new Set((DATA.rows||[]).filter(r=>r.sector&&r.sector!=="INDEX").map(r=>r.sector))];
+  document.getElementById("secBtns").innerHTML=secs.map(s=>`<button class="${SEL_SEC===s?'active':''}" onclick="setSec('${s}')">${s}</button>`).join('');
+
+  const head=`<tr><th>Stock (Chart)</th><th>Sector</th><th>LTP</th><th>Chg%</th><th>Score</th><th>Swing</th><th>RSI</th><th>VWAP</th><th>5m OB</th><th>S1 / R1 / R2</th></tr>`;
+  document.getElementById("app").innerHTML=`
+    ${pinned.length?`<div class="box"><h2><span>⭐ Pinned Watchlist</span><span class="y">${pinned.length}</span></h2><table>${head}${trs(pinned)}</table></div>`:''}
+    ${spikes.length?`<div class="box"><h2><span>⚡ Volume Spikes (≥1.5x Avg)</span><span class="y">${spikes.length}</span></h2><table>${head}${trs(spikes)}</table></div>`:''}
+    <div class="box"><h2><span>🟢 Bullish Strength Board</span><span class="g">${bull.length}</span></h2><table>${head}${trs(bull)}</table></div>
+    <div class="box"><h2><span>🔴 Bearish Strength Board</span><span class="r">${bear.length}</span></h2><table>${head}${trs(bear)}</table></div>
+  `;
+}
+
+function calcRR(){
+  const cap=+document.getElementById("c_cap").value||0;
+  const riskPct=+document.getElementById("c_risk").value||0;
+  const entry=+document.getElementById("c_entry").value||0;
+  const sl=+document.getElementById("c_sl").value||0;
+  const tgt=+document.getElementById("c_tgt").value||0;
+  const maxRisk=cap*(riskPct/100);
+  const perShare=Math.abs(entry-sl);
+  const qty=perShare>0?Math.floor(maxRisk/perShare):0;
+  const reward=Math.abs(tgt-entry);
+  const rr=perShare>0?(reward/perShare).toFixed(2):"—";
+  const posVal=qty*entry;
+  document.getElementById("c_out").innerHTML=`
+    <div class="card"><div class="lbl">Risk Budget</div><div class="val r">₹${fmt(maxRisk)}</div></div>
+    <div class="card"><div class="lbl">Exact Qty</div><div class="val b">${qty}</div></div>
+    <div class="card"><div class="lbl">Position Value</div><div class="val">₹${fmt(posVal)}</div></div>
+    <div class="card"><div class="lbl">R:R Ratio</div><div class="val g">1 : ${rr}</div></div>
+  `;
+}
+
+function addTrade(){
+  const sym=(document.getElementById("j_sym").value||"").trim().toUpperCase();
+  const side=document.getElementById("j_side").value;
+  const entry=+document.getElementById("j_entry").value||0;
+  const exit=+document.getElementById("j_exit").value||0;
+  const qty=+document.getElementById("j_qty").value||1;
+  const note=document.getElementById("j_note").value||"";
+  if(!sym||!entry||!exit)return alert("Enter Stock, Entry, and Exit price.");
+  const pnl=side==="LONG"?(exit-entry)*qty:(entry-exit)*qty;
+  TRADES.unshift({date:new Date().toLocaleDateString("en-IN"),sym,side,entry,exit,qty,pnl:Math.round(pnl*100)/100,note});
+  localStorage.setItem("vara_trades",JSON.stringify(TRADES));
+  document.getElementById("j_sym").value="";
+  document.getElementById("j_entry").value="";
+  document.getElementById("j_exit").value="";
+  document.getElementById("j_note").value="";
+  renderJournal();
+}
+function delTrade(i){TRADES.splice(i,1);localStorage.setItem("vara_trades",JSON.stringify(TRADES));renderJournal()}
+function clearTrades(){if(confirm("Delete all journal trades?")){TRADES=[];localStorage.setItem("vara_trades","[]");renderJournal()}}
+function renderJournal(){
+  const wins=TRADES.filter(t=>t.pnl>0), losses=TRADES.filter(t=>t.pnl<0);
+  const net=TRADES.reduce((a,b)=>a+b.pnl,0);
+  const gWin=wins.reduce((a,b)=>a+b.pnl,0), gLoss=Math.abs(losses.reduce((a,b)=>a+b.pnl,0));
+  const wr=TRADES.length?((wins.length/TRADES.length)*100).toFixed(1):"0.0";
+  const pf=gLoss>0?(gWin/gLoss).toFixed(2):(gWin>0?"∞":"0.00");
+  document.getElementById("j_stats").innerHTML=`
+    <div class="card"><div class="lbl">Total Trades</div><div class="val">${TRADES.length}</div></div>
+    <div class="card"><div class="lbl">Net P&amp;L</div><div class="val ${net>=0?'g':'r'}">₹${fmt(net)}</div></div>
+    <div class="card"><div class="lbl">Win Rate</div><div class="val b">${wr}%</div></div>
+    <div class="card"><div class="lbl">Profit Factor</div><div class="val y">${pf}</div></div>
+  `;
+  document.getElementById("j_rows").innerHTML=TRADES.length?TRADES.map((t,i)=>`
+    <tr><td>${t.date}</td><td><b>${t.sym}</b></td><td>${t.side}</td><td>₹${fmt(t.entry)}</td><td>₹${fmt(t.exit)}</td><td>${t.qty}</td>
+    <td class="${t.pnl>=0?'g':'r'}"><b>${t.pnl>=0?'+':''}₹${fmt(t.pnl)}</b></td><td>${t.note}</td>
+    <td><button onclick="delTrade(${i})">✕</button></td></tr>`).join(''):'<tr><td colspan="9" style="color:#8b9bb4">No trades logged yet.</td></tr>';
+}
+function exportCSV(){
+  const rows=[["Date","Stock","Side","Entry","Exit","Qty","PnL","Tag"],...TRADES.map(t=>[t.date,t.sym,t.side,t.entry,t.exit,t.qty,t.pnl,t.note])];
+  const blob=new Blob([rows.map(r=>r.join(",")).join("\n")],{type:"text/csv"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="vara_trading_journal.csv";a.click();
+}
+
+function load(){
+  fetch("data.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(d=>{
+    DATA=d;
+    document.getElementById("meta").textContent=`Updated: ${d.updated_at} | Auto-refresh: 60s`;
+    document.getElementById("controls").style.display="flex";
+    render();
+  }).catch(e=>{
+    document.getElementById("app").innerHTML=`<div class="card" style="color:#ef4444">Error loading data.json: ${e.message}</div>`;
+  });
+}
+load();
+setInterval(load,60000);
 </script>
 </body>
 </html>
