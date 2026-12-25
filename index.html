@@ -37,6 +37,7 @@ a{color:#60a5fa;text-decoration:none}
 .form-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;padding:12px}
 .bgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:12px}
 .bitem{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-bottom:1px solid #232d45;font-size:.79rem;gap:6px}
+.more-btn{width:100%;padding:9px;border:none;border-top:1px solid #232d45;border-radius:0;background:#101726;color:#60a5fa;font-weight:600}
 .foot{text-align:center;font-size:.75rem;color:#8b9bb4;margin:16px 0 6px}
 .hidden{display:none}
 </style>
@@ -57,8 +58,8 @@ a{color:#60a5fa;text-decoration:none}
 <div id="tab-scanner">
   <div id="top"></div>
   <div class="controls" id="controls" style="display:none">
-    <input id="q" placeholder="Search stock…" oninput="render()">
-    <select id="sort" onchange="render()">
+    <input id="q" placeholder="Search stock…" oninput="debouncedRender()">
+    <select id="sort" onchange="LIMIT=40;render()">
       <option value="conf">Sort: Confluence (0-100)</option>
       <option value="strength">Sort: Intraday Score</option>
       <option value="swing">Sort: Swing Score</option>
@@ -79,6 +80,14 @@ a{color:#60a5fa;text-decoration:none}
     <button id="bmode-G" class="active" onclick="setBucketMode('G')">🟢 Gainers</button>
     <button id="bmode-L" onclick="setBucketMode('L')">🔴 Losers</button>
     <button id="bmode-B" onclick="setBucketMode('B')">Both</button>
+    <select id="bsort" onchange="renderBuckets()">
+      <option value="pct_desc">Sort: % Move (High → Low)</option>
+      <option value="pct_asc">Sort: % Move (Low → High)</option>
+      <option value="conf">Sort: Confluence (0-100)</option>
+      <option value="strength">Sort: Intraday Score</option>
+      <option value="vol_ratio">Sort: Vol Ratio</option>
+      <option value="atr_pct">Sort: ATR %</option>
+    </select>
   </div>
   <div id="buckets-app"></div>
 </div>
@@ -89,6 +98,14 @@ a{color:#60a5fa;text-decoration:none}
     <button id="cmode-G" class="active" onclick="setCryptoMode('G')">🟢 Crypto Gainers</button>
     <button id="cmode-L" onclick="setCryptoMode('L')">🔴 Crypto Losers</button>
     <button id="cmode-B" onclick="setCryptoMode('B')">Both</button>
+    <select id="csort" onchange="renderCrypto()">
+      <option value="pct_desc">Sort: % Move (High → Low)</option>
+      <option value="pct_asc">Sort: % Move (Low → High)</option>
+      <option value="conf">Sort: Confluence (0-100)</option>
+      <option value="strength">Sort: Intraday Score</option>
+      <option value="vol_ratio">Sort: Vol Ratio</option>
+      <option value="atr_pct">Sort: ATR %</option>
+    </select>
   </div>
   <div id="crypto-app"></div>
 </div>
@@ -142,7 +159,7 @@ a{color:#60a5fa;text-decoration:none}
 </div>
 
 <script>
-let DATA=null, SEL_SEC="ALL", PRESET="ALL", BMODE="G", CMODE="G";
+let DATA=null, ACTIVE_TAB="scanner", SEL_SEC="ALL", PRESET="ALL", BMODE="G", CMODE="G", LIMIT=40, SEARCH_TIMER=null;
 let PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]");
 let TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
 
@@ -164,15 +181,21 @@ function tv(name,sector){
   if(sector==="CRYPTO") return `https://www.tradingview.com/chart/?symbol=BINANCE%3A${encodeURIComponent(name)}USDT`;
   return `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(name)}`;
 }
+function debouncedRender(){
+  clearTimeout(SEARCH_TIMER);
+  SEARCH_TIMER=setTimeout(()=>{LIMIT=40;render();},180);
+}
 function showTab(id){
+  ACTIVE_TAB=id;
   ["scanner","buckets","crypto","calc","journal"].forEach(t=>{
     document.getElementById("tab-"+t).classList.toggle("hidden",t!==id);
     document.getElementById("tbtn-"+t).classList.toggle("active",t===id);
   });
-  if(id==="buckets") renderBuckets();
-  if(id==="crypto") renderCrypto();
-  if(id==="calc") calcRR();
-  if(id==="journal") renderJournal();
+  if(id==="scanner") render();
+  else if(id==="buckets") renderBuckets();
+  else if(id==="crypto") renderCrypto();
+  else if(id==="calc") calcRR();
+  else if(id==="journal") renderJournal();
 }
 function setBucketMode(m){
   BMODE=m;
@@ -184,10 +207,17 @@ function setCryptoMode(m){
   ["G","L","B"].forEach(x=>document.getElementById("cmode-"+x).classList.toggle("active",x===m));
   renderCrypto();
 }
-function buildBucketHTML(items, mode, isCrypto){
+function sortList(list, sortKey, side){
+  const copy=[...list];
+  if(sortKey==="pct_desc") return copy.sort((a,b)=>Math.abs(b.pct||0)-Math.abs(a.pct||0));
+  if(sortKey==="pct_asc") return copy.sort((a,b)=>Math.abs(a.pct||0)-Math.abs(b.pct||0));
+  if(sortKey==="strength") return copy.sort((a,b)=>side==="L"?(a.strength||0)-(b.strength||0):(b.strength||0)-(a.strength||0));
+  return copy.sort((a,b)=>(b[sortKey]||0)-(a[sortKey]||0));
+}
+function buildBucketHTML(items, mode, isCrypto, sortKey){
   if(!items.length) return `<div class="box" style="padding:14px;color:#8b9bb4">No ${isCrypto?"crypto":"stock"} data found yet in data.json.</div>`;
-  const gainers = items.filter(r=>(r.pct||0)>0).sort((a,b)=>b.pct-a.pct);
-  const losers  = items.filter(r=>(r.pct||0)<0).sort((a,b)=>a.pct-b.pct);
+  const gainers = items.filter(r=>(r.pct||0)>0);
+  const losers  = items.filter(r=>(r.pct||0)<0);
 
   const renderRow = (r, side) => `
     <div class="bitem">
@@ -195,7 +225,7 @@ function buildBucketHTML(items, mode, isCrypto){
         <a href="${tv(r.name,r.sector)}" target="_blank"><b>${r.name}</b></a>
         <span class="tag">${r.sector||'NSE'}</span>
         ${r.spike?'<span class="y">⚡</span>':''}
-        <div style="color:#8b9bb4;font-size:.69rem;margin-top:2px">Vol: ${r.vol_ratio||1}x | Conf: ${r.conf??0} | OB: ${r.ob_zone||'—'}</div>
+        <div style="color:#8b9bb4;font-size:.69rem;margin-top:2px">Vol: ${r.vol_ratio||1}x | Conf: ${r.conf??0} | ATR: ${r.atr_pct??'—'}%</div>
       </div>
       <div style="text-align:right">
         <div class="${side==='G'?'g':'r'}"><b>${curSym(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div>
@@ -209,10 +239,12 @@ function buildBucketHTML(items, mode, isCrypto){
       return `<div class="card"><div class="lbl">${b.label}</div><div class="val ${side==='G'?'g':'r'}">${cnt}</div></div>`;
     }).join('');
     const boxes = BUCKETS.map(b=>{
-      const sub = list.filter(r=>b.test(Math.abs(r.pct||0)));
+      const sub = sortList(list.filter(r=>b.test(Math.abs(r.pct||0))), sortKey, side);
+      const shown = sub.slice(0,25);
       return `<div class="box" style="margin:0;border-color:${side==='G'?'rgba(16,185,129,.35)':'rgba(239,68,68,.35)'}">
         <h2><span class="${side==='G'?'g':'r'}">${title} ${b.label}</span><span class="tag">${sub.length}</span></h2>
-        ${sub.length ? sub.slice(0,40).map(r=>renderRow(r,side)).join('') : `<div style="padding:10px;color:#8b9bb4;font-size:.78rem">No items in ${b.label}.</div>`}
+        ${shown.length ? shown.map(r=>renderRow(r,side)).join('') : `<div style="padding:10px;color:#8b9bb4;font-size:.78rem">No items in ${b.label}.</div>`}
+        ${sub.length>25 ? `<div style="padding:7px 10px;color:#8b9bb4;font-size:.74rem">Showing top 25 of ${sub.length}.</div>` : ''}
       </div>`;
     }).join('');
     return `<div class="grid">${summary}</div><div class="bgrid">${boxes}</div>`;
@@ -225,13 +257,15 @@ function buildBucketHTML(items, mode, isCrypto){
 }
 function renderBuckets(){
   if(!DATA) return;
+  const sortKey = (document.getElementById("bsort")||{}).value || "pct_desc";
   const stocks = (DATA.rows||[]).filter(r=>r.sector!=="INDEX" && r.sector!=="CRYPTO");
-  document.getElementById("buckets-app").innerHTML = buildBucketHTML(stocks, BMODE, false);
+  document.getElementById("buckets-app").innerHTML = buildBucketHTML(stocks, BMODE, false, sortKey);
 }
 function renderCrypto(){
   if(!DATA) return;
+  const sortKey = (document.getElementById("csort")||{}).value || "pct_desc";
   const coins = (DATA.rows||[]).filter(r=>r.sector==="CRYPTO");
-  document.getElementById("crypto-app").innerHTML = buildBucketHTML(coins, CMODE, true);
+  document.getElementById("crypto-app").innerHTML = buildBucketHTML(coins, CMODE, true, sortKey);
 }
 
 function planTrade(name,entry,s1,r1){
@@ -271,8 +305,9 @@ function trs(list){
     </tr>`;
   }).join('');
 }
-function setSec(s){SEL_SEC=s;render()}
-function setPreset(p){PRESET=p;render()}
+function setSec(s){SEL_SEC=s;LIMIT=40;render()}
+function setPreset(p){PRESET=p;LIMIT=40;render()}
+function loadMore(){LIMIT+=50;render()}
 function render(){
   if(!DATA)return;
   const rows=DATA.rows||[];
@@ -349,11 +384,14 @@ function render(){
   const bull=stk.filter(r=>r.strength>0).sort((a,b)=>(b[sortBy]||0)-(a[sortBy]||0));
   const bear=stk.filter(r=>r.strength<0).sort((a,b)=>sortBy==="strength"||sortBy==="pct"?(a[sortBy]||0)-(b[sortBy]||0):(b[sortBy]||0)-(a[sortBy]||0));
 
+  const bullShown=bull.slice(0,LIMIT);
+  const bearShown=bear.slice(0,LIMIT);
+
   const head=`<tr><th>Stock (Chart)</th><th>Sector</th><th>LTP</th><th>Chg%</th><th>Conf</th><th>Score</th><th>ATR%</th><th>RSI</th><th>VWAP</th><th>5m OB</th><th>S1 / PP / R1</th><th></th></tr>`;
   document.getElementById("app").innerHTML=`
     ${pinned.length?`<div class="box"><h2><span>⭐ Pinned Watchlist</span><span class="y">${pinned.length}</span></h2><table>${head}${trs(pinned)}</table></div>`:''}
-    <div class="box"><h2><span>🟢 Bullish Strength Board</span><span class="g">${bull.length}</span></h2><table>${head}${trs(bull)}</table></div>
-    <div class="box"><h2><span>🔴 Bearish Strength Board</span><span class="r">${bear.length}</span></h2><table>${head}${trs(bear)}</table></div>
+    <div class="box"><h2><span>🟢 Bullish Strength Board</span><span class="g">${bullShown.length} / ${bull.length}</span></h2><table>${head}${trs(bullShown)}</table>${bull.length>LIMIT?`<button class="more-btn" onclick="loadMore()">Show More (${bull.length-LIMIT} left)</button>`:''}</div>
+    <div class="box"><h2><span>🔴 Bearish Strength Board</span><span class="r">${bearShown.length} / ${bear.length}</span></h2><table>${head}${trs(bearShown)}</table>${bear.length>LIMIT?`<button class="more-btn" onclick="loadMore()">Show More (${bear.length-LIMIT} left)</button>`:''}</div>
   `;
 }
 
@@ -449,9 +487,9 @@ function load(){
     DATA=d;
     document.getElementById("meta").textContent=`Updated: ${d.updated_at} | Auto-refresh: 60s`;
     document.getElementById("controls").style.display="flex";
-    render();
-    renderBuckets();
-    renderCrypto();
+    if(ACTIVE_TAB==="scanner") render();
+    else if(ACTIVE_TAB==="buckets") renderBuckets();
+    else if(ACTIVE_TAB==="crypto") renderCrypto();
   }).catch(e=>{
     document.getElementById("app").innerHTML=`<div class="card" style="color:#ef4444">Error loading data.json: ${e.message}</div>`;
   });
