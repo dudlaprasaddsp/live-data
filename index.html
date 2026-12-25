@@ -3,88 +3,160 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vara Live Market Pulse</title>
+<title>Vara TradingView Terminal</title>
 <style>
-body{margin:0;padding:12px;background:#0b0f19;color:#e6ecf5;font-family:system-ui,sans-serif;max-width:1160px;margin:auto}
-h1{font-size:1.2rem;margin:0 0 3px}
-.sub{color:#8b9bb4;font-size:.8rem;margin-bottom:10px}
-.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
-.tab{background:#131a2a;color:#e6ecf5;border:1px solid #232d45;border-radius:8px;padding:7px 11px;font-size:.8rem;cursor:pointer}
-.tab.active{background:#1d4ed8;border-color:#3b82f6}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;margin-bottom:12px}
-.card{background:#131a2a;border:1px solid #232d45;border-radius:10px;padding:9px;text-align:center}
-.lbl{font-size:.68rem;color:#8b9bb4;text-transform:uppercase}
-.val{font-size:1.05rem;font-weight:700;margin-top:2px}
-.g{color:#10b981}.r{color:#ef4444}.y{color:#f59e0b}.b{color:#60a5fa}
-.tag{display:inline-block;padding:1px 5px;border-radius:4px;font-size:.65rem;font-weight:700;margin-left:3px;background:#232d45;color:#e6ecf5}
-.tag-hc{background:rgba(16,185,129,.24);color:#6ee7b7}
-.tag-orb{background:rgba(245,158,11,.24);color:#fcd34d}
-.tag-fvg{background:rgba(59,130,246,.22);color:#93c5fd}
-.tag-bos{background:rgba(168,85,247,.22);color:#d8b4fe}
-.bar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#232d45;margin:0 0 12px}
-.bar-g{background:#10b981}.bar-r{background:#ef4444}
-.controls{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:center}
-.search-wrap{display:flex;gap:5px;align-items:center;flex:1;min-width:200px}
-.search-wrap input{flex:1;min-width:120px}
-input,select,button{background:#131a2a;color:#e6ecf5;border:1px solid #232d45;border-radius:8px;padding:6px 10px;font-size:.78rem}
+*{box-sizing:border-box}
+body{margin:0;background:#131722;color:#d1d4dc;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:13px}
+a{color:#2962ff;text-decoration:none}
+.g{color:#26a69a}.r{color:#ef5350}.y{color:#f59e0b}.b{color:#2962ff}.mut{color:#787b86}
+.topbar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#1e222d;border-bottom:1px solid #2a2e39;overflow-x:auto;white-space:nowrap}
+.brand{font-weight:700;color:#fff;font-size:14px;padding-right:8px;border-right:1px solid #2a2e39}
+.ticker{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:4px;background:#131722;border:1px solid #2a2e39;cursor:pointer;font-size:12px}
+.ticker:hover{border-color:#2962ff}
+.nav{display:flex;align-items:center;gap:4px;padding:6px 10px;background:#131722;border-bottom:1px solid #2a2e39;flex-wrap:wrap}
+.nav button{background:#1e222d;color:#d1d4dc;border:1px solid #2a2e39;border-radius:4px;padding:5px 10px;font-size:12px;cursor:pointer}
+.nav button.active{background:#2962ff;border-color:#2962ff;color:#fff}
+.meta{margin-left:auto;color:#787b86;font-size:11px}
+
+/* Split Terminal Workspace */
+.workspace{display:grid;grid-template-columns:1fr 340px;min-height:calc(100vh - 96px)}
+@media(max-width:900px){.workspace{grid-template-columns:1fr}}
+
+/* Chart Stage */
+.chart-stage{display:flex;flex-direction:column;border-right:1px solid #2a2e39;background:#131722}
+.chart-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 12px;background:#1e222d;border-bottom:1px solid #2a2e39}
+.chart-title{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:#fff}
+.badge{display:inline-block;padding:1px 5px;border-radius:3px;font-size:10px;font-weight:700;background:#2a2e39;color:#d1d4dc}
+.badge-hc{background:rgba(38,166,154,.2);color:#26a69a}
+.badge-orb{background:rgba(245,158,11,.2);color:#f59e0b}
+.badge-fvg{background:rgba(41,98,255,.22);color:#60a5fa}
+.chart-wrap{width:100%;height:460px;background:#131722}
+@media(max-width:900px){.chart-wrap{height:340px}}
+.stats-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:1px;background:#2a2e39;border-top:1px solid #2a2e39;border-bottom:1px solid #2a2e39}
+.stat-cell{background:#1e222d;padding:7px 9px}
+.stat-lbl{font-size:10px;color:#787b86;text-transform:uppercase}
+.stat-val{font-size:13px;font-weight:700;margin-top:2px}
+
+/* Right Watchlist Sidebar */
+.sidebar{display:flex;flex-direction:column;background:#1e222d;height:calc(100vh - 96px);overflow:hidden}
+@media(max-width:900px){.sidebar{height:auto;max-height:600px}}
+.side-controls{padding:8px;border-bottom:1px solid #2a2e39;display:flex;flex-direction:column;gap:6px}
+.search-row{display:flex;gap:4px}
+input,select,button{background:#131722;color:#d1d4dc;border:1px solid #2a2e39;border-radius:4px;padding:5px 8px;font-size:12px}
+input:focus,select:focus{outline:none;border-color:#2962ff}
 button{cursor:pointer}
-button.active{background:#1d4ed8;border-color:#3b82f6}
-.box{background:#131a2a;border:1px solid #232d45;border-radius:10px;margin-bottom:14px;overflow-x:auto}
-.box h2{font-size:.86rem;margin:0;padding:10px 12px;border-bottom:1px solid #232d45;display:flex;justify-content:space-between;align-items:center;gap:8px}
-table{width:100%;border-collapse:collapse;font-size:.78rem}
-th,td{padding:7px 8px;text-align:left;border-bottom:1px solid #232d45;white-space:nowrap}
-th{color:#8b9bb4;font-size:.66rem;text-transform:uppercase}
-a{color:#60a5fa;text-decoration:none}
-.star{cursor:pointer;font-size:.9rem;margin-right:3px;user-select:none}
+.btn-primary{background:#2962ff;border-color:#2962ff;color:#fff}
+.pills{display:flex;gap:4px;flex-wrap:wrap}
+.pill{padding:3px 7px;font-size:11px;border-radius:3px;background:#131722;border:1px solid #2a2e39;color:#d1d4dc;cursor:pointer}
+.pill.active{background:#2962ff;border-color:#2962ff;color:#fff}
+.wl-tabs{display:flex;border-bottom:1px solid #2a2e39}
+.wl-tab{flex:1;text-align:center;padding:6px;font-size:11px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent;color:#787b86}
+.wl-tab.active{color:#fff;border-bottom-color:#2962ff}
+.wl-list{flex:1;overflow-y:auto}
+.wl-row{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid #2a2e39;cursor:pointer}
+.wl-row:hover{background:#262b38}
+.wl-row.active{background:#2a3040;border-left:3px solid #2962ff}
+.wl-sym{font-weight:700;color:#fff;font-size:12px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.wl-sub{font-size:10px;color:#787b86;margin-top:1px}
+.wl-price{text-align:right;font-weight:600;font-size:12px}
+.wl-chg{text-align:right;font-weight:600;font-size:11px;min-width:56px}
+.more-btn{width:100%;padding:8px;border:none;border-top:1px solid #2a2e39;background:#131722;color:#2962ff;font-weight:600}
+
+/* Secondary Panels */
+.panel{padding:12px;max-width:1280px;margin:auto}
+.box{background:#1e222d;border:1px solid #2a2e39;border-radius:6px;margin-bottom:12px;overflow-x:auto}
+.box h2{font-size:13px;margin:0;padding:9px 12px;border-bottom:1px solid #2a2e39;display:flex;justify-content:space-between;align-items:center}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px;margin-bottom:12px}
+.bitem{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-bottom:1px solid #2a2e39;cursor:pointer}
+.bitem:hover{background:#262b38}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px}
+.card{background:#1e222d;border:1px solid #2a2e39;border-radius:6px;padding:9px;text-align:center}
 .form-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;padding:12px}
-.bgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:12px}
-.bitem{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-bottom:1px solid #232d45;font-size:.79rem;gap:6px}
-.more-btn{width:100%;padding:9px;border:none;border-top:1px solid #232d45;border-radius:0;background:#101726;color:#60a5fa;font-weight:600}
-.foot{text-align:center;font-size:.75rem;color:#8b9bb4;margin:16px 0 6px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{padding:7px 9px;text-align:left;border-bottom:1px solid #2a2e39;white-space:nowrap}
+th{color:#787b86;font-size:10px;text-transform:uppercase}
 .hidden{display:none}
+.foot{text-align:center;color:#787b86;font-size:11px;padding:12px}
 </style>
 </head>
 <body>
-<h1>Vara Live Market Pulse</h1>
-<div class="sub" id="meta">Loading data.json…</div>
 
-<div class="tabs">
-  <button class="tab active" id="tbtn-scanner" onclick="showTab('scanner')">📊 Live Scanner</button>
-  <button class="tab" id="tbtn-buckets" onclick="showTab('buckets')">📈 % Buckets</button>
-  <button class="tab" id="tbtn-crypto" onclick="showTab('crypto')">🪙 Crypto %</button>
-  <button class="tab" id="tbtn-calc" onclick="showTab('calc')">🧮 R:R Calc</button>
-  <button class="tab" id="tbtn-journal" onclick="showTab('journal')">📓 Journal</button>
+<!-- TOP TICKER TAPE -->
+<div class="topbar">
+  <span class="brand">📈 Vara Terminal</span>
+  <div id="ticker-tape" style="display:flex;gap:6px"></div>
 </div>
 
-<!-- SCANNER TAB -->
-<div id="tab-scanner">
-  <div id="top"></div>
-  <div class="controls" id="controls" style="display:none">
-    <div class="search-wrap">
-      <input id="q" placeholder="Search stock, sector, or cap…" oninput="debouncedRender()" onkeydown="if(event.key==='Enter')doSearch()">
-      <button class="active" onclick="doSearch()">🔍 Search</button>
-      <button onclick="clearSearch()">✕</button>
+<!-- MAIN NAVIGATION -->
+<div class="nav">
+  <button id="tbtn-terminal" class="active" onclick="showTab('terminal')">Chart &amp; Watchlist</button>
+  <button id="tbtn-buckets" onclick="showTab('buckets')">% Buckets</button>
+  <button id="tbtn-crypto" onclick="showTab('crypto')">Crypto %</button>
+  <button id="tbtn-calc" onclick="showTab('calc')">R:R Calc</button>
+  <button id="tbtn-journal" onclick="showTab('journal')">Journal</button>
+  <button onclick="exportScannerCSV()">⬇ CSV</button>
+  <span class="meta" id="meta">Loading data.json…</span>
+</div>
+
+<!-- TAB 1: TRADINGVIEW SPLIT TERMINAL -->
+<div id="tab-terminal" class="workspace">
+  <!-- LEFT: LIVE CHART STAGE -->
+  <div class="chart-stage">
+    <div class="chart-head">
+      <div>
+        <div class="chart-title" id="ch-title">Loading…</div>
+        <div class="mut" id="ch-sub" style="font-size:11px;margin-top:2px">Tap any symbol on the right watchlist to load its TradingView chart</div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button id="ch-pin" onclick="toggleActivePin()">☆ Watch</button>
+        <button class="btn-primary" onclick="planActive()">Plan R:R</button>
+        <a id="ch-tvlink" href="https://www.tradingview.com" target="_blank"><button>Open TV ↗</button></a>
+      </div>
     </div>
-    <select id="sort" onchange="LIMIT=40;render()">
-      <option value="conf">Sort: Confluence (0-100)</option>
-      <option value="strength">Sort: Intraday Score</option>
-      <option value="swing">Sort: Swing Score</option>
-      <option value="pct">Sort: % Change</option>
-      <option value="atr_pct">Sort: ATR %</option>
-      <option value="vol_ratio">Sort: Vol Ratio</option>
-    </select>
-    <button onclick="exportScannerCSV()">⬇ Scan CSV</button>
-    <div id="capBtns" style="display:flex;flex-wrap:wrap;gap:5px;width:100%"></div>
-    <div id="presetBtns" style="display:flex;flex-wrap:wrap;gap:5px;width:100%"></div>
-    <div id="secBtns" style="display:flex;flex-wrap:wrap;gap:5px;width:100%"></div>
+    <div class="chart-wrap" id="tv_chart_container"></div>
+    <div class="stats-strip" id="ch-stats"></div>
   </div>
-  <div id="app"></div>
+
+  <!-- RIGHT: WATCHLIST SIDEBAR -->
+  <div class="sidebar">
+    <div class="side-controls">
+      <div class="search-row">
+        <input id="q" style="flex:1" placeholder="Search symbol, sector, cap…" oninput="debouncedRender()" onkeydown="if(event.key==='Enter')doSearch()">
+        <button class="btn-primary" onclick="doSearch()">🔍</button>
+        <button onclick="clearSearch()">✕</button>
+      </div>
+      <div class="search-row">
+        <select id="sort" style="flex:1" onchange="LIMIT=50;renderWL()">
+          <option value="conf">Sort: Confluence (0-100)</option>
+          <option value="strength">Sort: Intraday Score</option>
+          <option value="flow">Sort: High Order Flow</option>
+          <option value="pct">Sort: % Change</option>
+          <option value="vol_ratio">Sort: Vol Ratio</option>
+          <option value="atr_pct">Sort: ATR %</option>
+        </select>
+        <select id="capSel" onchange="SEL_CAP=this.value;LIMIT=50;renderWL()">
+          <option value="ALL">All Caps</option>
+          <option value="LARGE CAP">Large Cap</option>
+          <option value="MID CAP">Mid Cap</option>
+          <option value="SMALL CAP">Small Cap</option>
+        </select>
+      </div>
+      <div class="pills" id="secPills"></div>
+    </div>
+    <div class="wl-tabs">
+      <div class="wl-tab active" id="wlt-ALL" onclick="setWLTab('ALL')">All</div>
+      <div class="wl-tab" id="wlt-BUY" onclick="setWLTab('BUY')">🟢 Buy Flow</div>
+      <div class="wl-tab" id="wlt-SELL" onclick="setWLTab('SELL')">🔴 Sell Flow</div>
+      <div class="wl-tab" id="wlt-PIN" onclick="setWLTab('PIN')">⭐ Pins</div>
+    </div>
+    <div class="wl-list" id="wl-list"></div>
+  </div>
 </div>
 
-<!-- % BUCKETS TAB (STOCKS / GLOBAL) -->
-<div id="tab-buckets" class="hidden">
-  <div class="controls">
-    <button id="bmode-G" class="active" onclick="setBucketMode('G')">🟢 Gainers</button>
+<!-- TAB 2: % BUCKETS -->
+<div id="tab-buckets" class="panel hidden">
+  <div class="search-row" style="margin-bottom:10px;flex-wrap:wrap">
+    <button id="bmode-G" class="btn-primary" onclick="setBucketMode('G')">🟢 Gainers</button>
     <button id="bmode-L" onclick="setBucketMode('L')">🔴 Losers</button>
     <button id="bmode-B" onclick="setBucketMode('B')">Both</button>
     <select id="bsort" onchange="renderBuckets()">
@@ -99,10 +171,10 @@ a{color:#60a5fa;text-decoration:none}
   <div id="buckets-app"></div>
 </div>
 
-<!-- CRYPTO % BUCKETS TAB -->
-<div id="tab-crypto" class="hidden">
-  <div class="controls">
-    <button id="cmode-G" class="active" onclick="setCryptoMode('G')">🟢 Crypto Gainers</button>
+<!-- TAB 3: CRYPTO % -->
+<div id="tab-crypto" class="panel hidden">
+  <div class="search-row" style="margin-bottom:10px;flex-wrap:wrap">
+    <button id="cmode-G" class="btn-primary" onclick="setCryptoMode('G')">🟢 Crypto Gainers</button>
     <button id="cmode-L" onclick="setCryptoMode('L')">🔴 Crypto Losers</button>
     <button id="cmode-B" onclick="setCryptoMode('B')">Both</button>
     <select id="csort" onchange="renderCrypto()">
@@ -117,65 +189,66 @@ a{color:#60a5fa;text-decoration:none}
   <div id="crypto-app"></div>
 </div>
 
-<!-- CALCULATOR TAB -->
-<div id="tab-calc" class="hidden">
+<!-- TAB 4: R:R CALC -->
+<div id="tab-calc" class="panel hidden">
   <div class="box">
     <h2><span id="c_title">🧮 Position Size &amp; Risk-Reward Calculator</span></h2>
     <div class="form-row">
-      <input id="c_cap" type="number" placeholder="Capital (₹)" value="100000" oninput="calcRR()">
-      <input id="c_risk" type="number" step="0.1" placeholder="Risk %" value="1" oninput="calcRR()">
-      <input id="c_entry" type="number" step="0.05" placeholder="Entry (₹)" value="1000" oninput="calcRR()">
-      <input id="c_sl" type="number" step="0.05" placeholder="Stop Loss S1 (₹)" value="985" oninput="calcRR()">
-      <input id="c_tgt" type="number" step="0.05" placeholder="Target R1 (₹)" value="1030" oninput="calcRR()">
+      <input id="c_cap" type="number" value="100000" placeholder="Capital (₹)" oninput="calcRR()">
+      <input id="c_risk" type="number" step="0.1" value="1" placeholder="Risk %" oninput="calcRR()">
+      <input id="c_entry" type="number" step="0.05" value="1000" placeholder="Entry" oninput="calcRR()">
+      <input id="c_sl" type="number" step="0.05" value="985" placeholder="Stop Loss S1" oninput="calcRR()">
+      <input id="c_tgt" type="number" step="0.05" value="1030" placeholder="Target R1" oninput="calcRR()">
     </div>
     <div class="grid" style="padding:0 12px 12px;margin:0" id="c_out"></div>
   </div>
 </div>
 
-<!-- JOURNAL TAB -->
-<div id="tab-journal" class="hidden">
+<!-- TAB 5: JOURNAL -->
+<div id="tab-journal" class="panel hidden">
   <div class="box">
-    <h2><span>📓 Log Trade (Saved in Browser)</span><button onclick="exportCSV()">Export CSV</button></h2>
+    <h2><span>📓 Log Trade (Browser Storage)</span><button onclick="exportCSV()">Export CSV</button></h2>
     <div class="form-row">
-      <input id="j_sym" placeholder="Stock (e.g. SBIN)">
+      <input id="j_sym" placeholder="Symbol (e.g. SBIN)">
       <select id="j_side"><option>LONG</option><option>SHORT</option></select>
-      <input id="j_entry" type="number" step="0.05" placeholder="Entry ₹">
-      <input id="j_exit" type="number" step="0.05" placeholder="Exit ₹">
-      <input id="j_qty" type="number" placeholder="Qty" value="1">
+      <input id="j_entry" type="number" step="0.05" placeholder="Entry">
+      <input id="j_exit" type="number" step="0.05" placeholder="Exit">
+      <input id="j_qty" type="number" value="1" placeholder="Qty">
       <input id="j_note" placeholder="Tag (e.g. 5m OB)">
-      <button class="active" onclick="addTrade()">+ Add Trade</button>
+      <button class="btn-primary" onclick="addTrade()">+ Add Trade</button>
     </div>
   </div>
   <div class="grid" id="j_stats"></div>
   <div class="box">
-    <h2><span>📈 Equity Curve (Cumulative P&amp;L)</span><span id="j_best" style="font-size:.76rem;color:#8b9bb4"></span></h2>
+    <h2><span>📈 Equity Curve</span><span id="j_best" class="mut" style="font-size:11px"></span></h2>
     <div id="j_chart" style="padding:12px"></div>
   </div>
   <div class="box">
     <h2><span>Trade History</span><button onclick="clearTrades()">Clear All</button></h2>
     <table>
-      <thead><tr><th>Date</th><th>Stock</th><th>Side</th><th>Entry</th><th>Exit</th><th>Qty</th><th>P&amp;L</th><th>Tag</th><th></th></tr></thead>
+      <thead><tr><th>Date</th><th>Symbol</th><th>Side</th><th>Entry</th><th>Exit</th><th>Qty</th><th>P&amp;L</th><th>Tag</th><th></th></tr></thead>
       <tbody id="j_rows"></tbody>
     </table>
   </div>
 </div>
 
 <div class="foot">
-  Chart zones &amp; pivots inferred from OHLCV &amp; 5m candles — not real institutional orders. |
+  Zones &amp; pivots inferred from OHLCV / 5m candles — not real institutional orders. |
   <a href="https://dudla-2.myshopify.com" target="_blank">Vara Store</a>
 </div>
 
+<script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
 <script>
-let DATA=null, ACTIVE_TAB="scanner", SEL_SEC="ALL", SEL_CAP="ALL", PRESET="ALL", BMODE="G", CMODE="G", LIMIT=40, SEARCH_TIMER=null;
+let DATA=null, ACTIVE_TAB="terminal", ACTIVE_SYM=null, WL_TAB="ALL", SEL_SEC="ALL", SEL_CAP="ALL", BMODE="G", CMODE="G", LIMIT=50, TIMER=null;
 let PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]");
 let TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
 
-const BUCKETS = [
-  { key:"0-1", label:"0% – 1%", test:a => a > 0 && a < 2 },
-  { key:"2-3", label:"2% – 3%", test:a => a >= 2 && a < 4 },
-  { key:"4-7", label:"4% – 7%", test:a => a >= 4 && a < 8 },
-  { key:"8-10", label:"8% – 10%", test:a => a >= 8 && a <= 10 },
-  { key:"10+", label:"> 10%", test:a => a > 10 },
+const BUCKETS=[
+  {label:"0% – 1%", test:a=>a>0 && a<2},
+  {label:"2% – 3%", test:a=>a>=2 && a<4},
+  {label:"4% – 7%", test:a=>a>=4 && a<8},
+  {label:"8% – 10%", test:a=>a>=8 && a<=10},
+  {label:"> 10%", test:a=>a>10},
 ];
 
 function fmt(n){return Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}
@@ -184,279 +257,208 @@ function curSym(r){
   if(r.sector==="FOREX") return "";
   return "₹";
 }
-function tv(name,sector){
-  if(sector==="CRYPTO") return `https://www.tradingview.com/chart/?symbol=BINANCE%3A${encodeURIComponent(name)}USDT`;
-  return `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(name)}`;
+function tvSymbol(r){
+  const n=(r.name||"").toUpperCase();
+  if(n==="NIFTY 50") return "NSE:NIFTY";
+  if(n==="NIFTY BANK") return "NSE:BANKNIFTY";
+  if(n==="S&P 500") return "SP:SPX";
+  if(n==="NASDAQ") return "NASDAQ:IXIC";
+  if(n==="DOW JONES") return "DJ:DJI";
+  if(n==="GOLD") return "TVC:GOLD";
+  if(n==="CRUDE OIL") return "TVC:USOIL";
+  if(n==="USD/INR") return "FX_IDC:USDINR";
+  if(r.sector==="CRYPTO") return `BINANCE:${n}USDT`;
+  if(r.sector==="BSE") return `BSE:${n}`;
+  return `NSE:${n}`;
 }
-function debouncedRender(){
-  clearTimeout(SEARCH_TIMER);
-  SEARCH_TIMER=setTimeout(()=>{LIMIT=40;render();},180);
-}
-function doSearch(){
-  clearTimeout(SEARCH_TIMER);
-  LIMIT=40;
-  render();
-}
-function clearSearch(){
-  document.getElementById("q").value="";
-  LIMIT=40;
-  render();
-}
+function tvUrl(r){return `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSymbol(r))}`}
+
 function showTab(id){
   ACTIVE_TAB=id;
-  ["scanner","buckets","crypto","calc","journal"].forEach(t=>{
+  ["terminal","buckets","crypto","calc","journal"].forEach(t=>{
     document.getElementById("tab-"+t).classList.toggle("hidden",t!==id);
     document.getElementById("tbtn-"+t).classList.toggle("active",t===id);
   });
-  if(id==="scanner") render();
-  else if(id==="buckets") renderBuckets();
+  if(id==="buckets") renderBuckets();
   else if(id==="crypto") renderCrypto();
   else if(id==="calc") calcRR();
   else if(id==="journal") renderJournal();
 }
-function setBucketMode(m){
-  BMODE=m;
-  ["G","L","B"].forEach(x=>document.getElementById("bmode-"+x).classList.toggle("active",x===m));
-  renderBuckets();
+
+function selectSymbol(name){
+  if(!DATA) return;
+  const r=(DATA.rows||[]).find(x=>x.name===name);
+  if(!r) return;
+  ACTIVE_SYM=name;
+  showTab("terminal");
+  document.getElementById("ch-title").innerHTML=`${r.name} <span class="badge">${r.sector||"NSE"}</span> ${r.cap&&r.cap.includes("CAP")?`<span class="badge">${r.cap}</span>`:""} ${r.conf>=75?'<span class="badge badge-hc">HC</span>':''} ${r.orb&&r.orb!=="—"?`<span class="badge badge-orb">${r.orb}</span>`:''} ${r.fvg?'<span class="badge badge-fvg">FVG</span>':''}`;
+  document.getElementById("ch-sub").innerHTML=`<b class="${r.pct>=0?'g':'r'}">${curSym(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b> · Score: ${r.strength>=0?'+':''}${r.strength} · Conf: ${r.conf??0}/100 · Vol: ${r.vol_ratio||1}x`;
+  document.getElementById("ch-pin").textContent=PINS.includes(r.name)?"⭐ Pinned":"☆ Watch";
+  document.getElementById("ch-tvlink").href=tvUrl(r);
+  document.getElementById("ch-stats").innerHTML=`
+    <div class="stat-cell"><div class="stat-lbl">Confluence</div><div class="stat-val ${(r.conf||0)>=75?'g':'y'}">${r.conf??0} / 100</div></div>
+    <div class="stat-cell"><div class="stat-lbl">Intraday Score</div><div class="stat-val ${r.strength>=0?'g':'r'}">${r.strength>=0?'+':''}${r.strength}</div></div>
+    <div class="stat-cell"><div class="stat-lbl">RSI (14)</div><div class="stat-val">${r.rsi??'—'}</div></div>
+    <div class="stat-cell"><div class="stat-lbl">ATR %</div><div class="stat-val">${r.atr_pct??'—'}%</div></div>
+    <div class="stat-cell"><div class="stat-lbl">VWAP Side</div><div class="stat-val ${r.vwap_side==='ABOVE'?'g':'r'}">${r.vwap_side||'—'}</div></div>
+    <div class="stat-cell"><div class="stat-lbl">5m OB Zone</div><div class="stat-val" style="font-size:11px">${r.ob_zone||'—'}</div></div>
+    <div class="stat-cell"><div class="stat-lbl">S1 / PP / R1</div><div class="stat-val" style="font-size:11px">${r.s1??'—'} / ${r.pp??'—'} / ${r.r1??'—'}</div></div>
+  `;
+
+  const container=document.getElementById("tv_chart_container");
+  container.innerHTML="";
+  if(window.TradingView && typeof TradingView.widget==="function"){
+    new TradingView.widget({
+      autosize:true,
+      symbol:tvSymbol(r),
+      interval:"5",
+      timezone:"Asia/Kolkata",
+      theme:"dark",
+      style:"1",
+      locale:"en",
+      enable_publishing:false,
+      hide_side_toolbar:false,
+      allow_symbol_change:true,
+      container_id:"tv_chart_container"
+    });
+  } else {
+    container.innerHTML=`<div style="padding:20px;color:#787b86">Chart library loading… <a href="${tvUrl(r)}" target="_blank">Open ${r.name} directly on TradingView ↗</a></div>`;
+  }
+  renderWL();
 }
-function setCryptoMode(m){
-  CMODE=m;
-  ["G","L","B"].forEach(x=>document.getElementById("cmode-"+x).classList.toggle("active",x===m));
-  renderCrypto();
+
+function toggleActivePin(){
+  if(!ACTIVE_SYM) return;
+  PINS=PINS.includes(ACTIVE_SYM)?PINS.filter(x=>x!==ACTIVE_SYM):[...PINS,ACTIVE_SYM];
+  localStorage.setItem("vara_pins",JSON.stringify(PINS));
+  document.getElementById("ch-pin").textContent=PINS.includes(ACTIVE_SYM)?"⭐ Pinned":"☆ Watch";
+  renderWL();
 }
-function sortList(list, sortKey, side){
+function planActive(){
+  if(!DATA||!ACTIVE_SYM) return;
+  const r=(DATA.rows||[]).find(x=>x.name===ACTIVE_SYM);
+  if(!r) return;
+  document.getElementById("c_title").textContent=`🧮 Trade Plan: ${r.name}`;
+  document.getElementById("c_entry").value=r.ltp;
+  document.getElementById("c_sl").value=r.s1||r.ltp;
+  document.getElementById("c_tgt").value=r.r1||r.ltp;
+  showTab("calc");
+}
+function setWLTab(t){
+  WL_TAB=t; LIMIT=50;
+  ["ALL","BUY","SELL","PIN"].forEach(x=>document.getElementById("wlt-"+x).classList.toggle("active",x===t));
+  renderWL();
+}
+function setSec(s){SEL_SEC=s;LIMIT=50;renderWL()}
+function debouncedRender(){clearTimeout(TIMER);TIMER=setTimeout(()=>{LIMIT=50;renderWL();},180)}
+function doSearch(){clearTimeout(TIMER);LIMIT=50;renderWL()}
+function clearSearch(){document.getElementById("q").value="";LIMIT=50;renderWL()}
+
+function renderTickerTape(){
+  if(!DATA) return;
+  const want=["Nifty 50","Nifty Bank","S&P 500","NASDAQ","Gold","BTC","ETH","SOL"];
+  const items=(DATA.rows||[]).filter(r=>want.includes(r.name));
+  document.getElementById("ticker-tape").innerHTML=items.map(r=>`
+    <div class="ticker" onclick="selectSymbol('${r.name}')">
+      <b>${r.name}</b>
+      <span>${curSym(r)}${fmt(r.ltp)}</span>
+      <span class="${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</span>
+    </div>`).join('');
+}
+
+function renderWL(){
+  if(!DATA) return;
+  const q=(document.getElementById("q").value||"").trim().toUpperCase();
+  const sortBy=document.getElementById("sort").value;
+  let list=(DATA.rows||[]).filter(r=>r.sector!=="INDEX");
+
+  const secs=["ALL",...new Set((DATA.rows||[]).filter(r=>r.sector&&r.sector!=="INDEX").map(r=>r.sector))];
+  document.getElementById("secPills").innerHTML=secs.slice(0,10).map(s=>`<span class="pill ${SEL_SEC===s?'active':''}" onclick="setSec('${s}')">${s}</span>`).join('');
+
+  if(SEL_CAP!=="ALL") list=list.filter(r=>r.cap===SEL_CAP);
+  if(SEL_SEC!=="ALL") list=list.filter(r=>r.sector===SEL_SEC);
+  if(WL_TAB==="BUY") list=list.filter(r=>r.strength>0);
+  else if(WL_TAB==="SELL") list=list.filter(r=>r.strength<0);
+  else if(WL_TAB==="PIN") list=list.filter(r=>PINS.includes(r.name));
+
+  if(q) list=list.filter(r=>r.name.toUpperCase().includes(q)||(r.sector||"").toUpperCase().includes(q)||(r.cap||"").toUpperCase().includes(q));
+
+  if(sortBy==="flow"){
+    list.sort((a,b)=>(Math.abs(b.strength||0)*(b.vol_ratio||1))-(Math.abs(a.strength||0)*(a.vol_ratio||1)));
+  } else if(sortBy==="strength" && WL_TAB==="SELL"){
+    list.sort((a,b)=>(a.strength||0)-(b.strength||0));
+  } else {
+    list.sort((a,b)=>(b[sortBy]||0)-(a[sortBy]||0));
+  }
+
+  const shown=list.slice(0,LIMIT);
+  document.getElementById("wl-list").innerHTML=shown.length?shown.map(r=>`
+    <div class="wl-row ${ACTIVE_SYM===r.name?'active':''}" onclick="selectSymbol('${r.name}')">
+      <div>
+        <div class="wl-sym">${PINS.includes(r.name)?'⭐ ':''}${r.name} ${r.spike?'<span class="y">⚡</span>':''} ${r.conf>=75?'<span class="badge badge-hc">HC</span>':''}</div>
+        <div class="wl-sub">${r.sector||''}${r.cap&&r.cap.includes('CAP')?' · '+r.cap.replace(' CAP',''):''} · Vol ${r.vol_ratio||1}x · C:${r.conf??0}</div>
+      </div>
+      <div class="wl-price">${curSym(r)}${fmt(r.ltp)}</div>
+      <div class="wl-chg ${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</div>
+    </div>`).join('')+(list.length>LIMIT?`<button class="more-btn" onclick="LIMIT+=50;renderWL()">Show More (${list.length-LIMIT} left)</button>`:'')
+    :`<div style="padding:14px;color:#787b86;text-align:center">No matching symbols</div>`;
+}
+
+function setBucketMode(m){BMODE=m;["G","L","B"].forEach(x=>document.getElementById("bmode-"+x).classList.toggle("btn-primary",x===m));renderBuckets()}
+function setCryptoMode(m){CMODE=m;["G","L","B"].forEach(x=>document.getElementById("cmode-"+x).classList.toggle("btn-primary",x===m));renderCrypto()}
+function sortList(list,sortKey,side){
   const copy=[...list];
   if(sortKey==="pct_desc") return copy.sort((a,b)=>Math.abs(b.pct||0)-Math.abs(a.pct||0));
   if(sortKey==="pct_asc") return copy.sort((a,b)=>Math.abs(a.pct||0)-Math.abs(b.pct||0));
   if(sortKey==="strength") return copy.sort((a,b)=>side==="L"?(a.strength||0)-(b.strength||0):(b.strength||0)-(a.strength||0));
   return copy.sort((a,b)=>(b[sortKey]||0)-(a[sortKey]||0));
 }
-function buildBucketHTML(items, mode, isCrypto, sortKey){
-  if(!items.length) return `<div class="box" style="padding:14px;color:#8b9bb4">No ${isCrypto?"crypto":"stock"} data found yet in data.json.</div>`;
-  const gainers = items.filter(r=>(r.pct||0)>0);
-  const losers  = items.filter(r=>(r.pct||0)<0);
-
-  const renderRow = (r, side) => `
-    <div class="bitem">
-      <div>
-        <a href="${tv(r.name,r.sector)}" target="_blank"><b>${r.name}</b></a>
-        <span class="tag">${r.sector||'NSE'}</span>
-        ${r.cap && (r.cap==='LARGE CAP'||r.cap==='MID CAP'||r.cap==='SMALL CAP') ? `<span class="tag">${r.cap.replace(' CAP','')}</span>` : ''}
-        ${r.spike?'<span class="y">⚡</span>':''}
-        <div style="color:#8b9bb4;font-size:.69rem;margin-top:2px">Vol: ${r.vol_ratio||1}x | Conf: ${r.conf??0} | ATR: ${r.atr_pct??'—'}%</div>
-      </div>
-      <div style="text-align:right">
-        <div class="${side==='G'?'g':'r'}"><b>${curSym(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div>
-        <div style="color:#8b9bb4;font-size:.69rem">Score: ${r.strength>=0?'+':''}${r.strength}</div>
-      </div>
+function buildBucketHTML(items,mode,isCrypto,sortKey){
+  if(!items.length) return `<div class="box" style="padding:14px;color:#787b86">No ${isCrypto?"crypto":"stock"} data found.</div>`;
+  const gainers=items.filter(r=>(r.pct||0)>0), losers=items.filter(r=>(r.pct||0)<0);
+  const renderRow=(r,side)=>`
+    <div class="bitem" onclick="selectSymbol('${r.name}')">
+      <div><b>${r.name}</b> <span class="badge">${r.sector||'NSE'}</span>${r.spike?' <span class="y">⚡</span>':''}<div class="mut" style="font-size:10px">Vol: ${r.vol_ratio||1}x | Conf: ${r.conf??0} | ATR: ${r.atr_pct??'—'}%</div></div>
+      <div style="text-align:right"><div class="${side==='G'?'g':'r'}"><b>${curSym(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div><div class="mut" style="font-size:10px">Score: ${r.strength>=0?'+':''}${r.strength}</div></div>
     </div>`;
-
-  const renderSide = (list, side, title) => {
-    const summary = BUCKETS.map(b=>{
-      const cnt = list.filter(r=>b.test(Math.abs(r.pct||0))).length;
-      return `<div class="card"><div class="lbl">${b.label}</div><div class="val ${side==='G'?'g':'r'}">${cnt}</div></div>`;
-    }).join('');
-    const boxes = BUCKETS.map(b=>{
-      const sub = sortList(list.filter(r=>b.test(Math.abs(r.pct||0))), sortKey, side);
-      const shown = sub.slice(0,25);
-      return `<div class="box" style="margin:0;border-color:${side==='G'?'rgba(16,185,129,.35)':'rgba(239,68,68,.35)'}">
-        <h2><span class="${side==='G'?'g':'r'}">${title} ${b.label}</span><span class="tag">${sub.length}</span></h2>
-        ${shown.length ? shown.map(r=>renderRow(r,side)).join('') : `<div style="padding:10px;color:#8b9bb4;font-size:.78rem">No items in ${b.label}.</div>`}
-        ${sub.length>25 ? `<div style="padding:7px 10px;color:#8b9bb4;font-size:.74rem">Showing top 25 of ${sub.length}.</div>` : ''}
-      </div>`;
+  const renderSide=(list,side,title)=>{
+    const summary=BUCKETS.map(b=>`<div class="card"><div class="stat-lbl">${b.label}</div><div class="stat-val ${side==='G'?'g':'r'}">${list.filter(r=>b.test(Math.abs(r.pct||0))).length}</div></div>`).join('');
+    const boxes=BUCKETS.map(b=>{
+      const sub=sortList(list.filter(r=>b.test(Math.abs(r.pct||0))),sortKey,side);
+      return `<div class="box" style="margin:0"><h2><span class="${side==='G'?'g':'r'}">${title} ${b.label}</span><span class="badge">${sub.length}</span></h2>${sub.length?sub.slice(0,25).map(r=>renderRow(r,side)).join(''):'<div style="padding:10px;color:#787b86">None</div>'}</div>`;
     }).join('');
     return `<div class="grid">${summary}</div><div class="bgrid">${boxes}</div>`;
   };
-
-  let out = "";
-  if(mode==="G" || mode==="B") out += renderSide(gainers, "G", "🟢 Gainers");
-  if(mode==="L" || mode==="B") out += renderSide(losers, "L", "🔴 Losers");
+  let out="";
+  if(mode==="G"||mode==="B") out+=renderSide(gainers,"G","🟢 Gainers");
+  if(mode==="L"||mode==="B") out+=renderSide(losers,"L","🔴 Losers");
   return out;
 }
 function renderBuckets(){
   if(!DATA) return;
-  const sortKey = (document.getElementById("bsort")||{}).value || "pct_desc";
-  const stocks = (DATA.rows||[]).filter(r=>r.sector!=="INDEX" && r.sector!=="CRYPTO");
-  document.getElementById("buckets-app").innerHTML = buildBucketHTML(stocks, BMODE, false, sortKey);
+  renderBuckets && (document.getElementById("buckets-app").innerHTML=buildBucketHTML((DATA.rows||[]).filter(r=>r.sector!=="INDEX"&&r.sector!=="CRYPTO"),BMODE,false,(document.getElementById("bsort")||{}).value||"pct_desc"));
 }
 function renderCrypto(){
   if(!DATA) return;
-  const sortKey = (document.getElementById("csort")||{}).value || "pct_desc";
-  const coins = (DATA.rows||[]).filter(r=>r.sector==="CRYPTO");
-  document.getElementById("crypto-app").innerHTML = buildBucketHTML(coins, CMODE, true, sortKey);
-}
-
-function planTrade(name,entry,s1,r1){
-  document.getElementById("c_title").textContent=`🧮 Trade Plan: ${name}`;
-  document.getElementById("c_entry").value=entry;
-  document.getElementById("c_sl").value=s1;
-  document.getElementById("c_tgt").value=r1;
-  showTab("calc");
-}
-function togglePin(name){
-  PINS=PINS.includes(name)?PINS.filter(x=>x!==name):[...PINS,name];
-  localStorage.setItem("vara_pins",JSON.stringify(PINS));
-  render();
-}
-function trs(list){
-  if(!list.length)return '<tr><td colspan="13" style="color:#8b9bb4">No matching stocks</td></tr>';
-  return list.map(r=>{
-    const pinned=PINS.includes(r.name);
-    const hc=(r.conf||0)>=75?'<span class="tag tag-hc">HC</span>':'';
-    const orb=r.orb&&r.orb!=="—"?`<span class="tag tag-orb">${r.orb}</span>`:'';
-    const fvg=r.fvg?'<span class="tag tag-fvg">FVG</span>':'';
-    const bos=r.bos?'<span class="tag tag-bos">BOS</span>':'';
-    const ema=r.ema_trend==="UP"?'<span class="g">↑</span>':(r.ema_trend==="DOWN"?'<span class="r">↓</span>':'');
-    const capTxt=(r.cap==="LARGE CAP"||r.cap==="MID CAP"||r.cap==="SMALL CAP")?r.cap.replace(" CAP",""):"—";
-    return `<tr>
-      <td><span class="star" onclick="togglePin('${r.name}')">${pinned?'⭐':'☆'}</span><a href="${tv(r.name,r.sector)}" target="_blank"><b>${r.name}</b></a> ${ema}${r.spike?' <span class="y">⚡</span>':''}${hc}${orb}${fvg}${bos}</td>
-      <td style="color:#8b9bb4">${r.sector||''}</td>
-      <td style="color:#8b9bb4">${capTxt}</td>
-      <td>${curSym(r)}${fmt(r.ltp)}</td>
-      <td class="${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</td>
-      <td class="${(r.conf||0)>=75?'g':((r.conf||0)>=50?'y':'')}"><b>${r.conf??0}</b></td>
-      <td class="${r.strength>=0?'g':'r'}">${r.strength>=0?'+':''}${r.strength}</td>
-      <td>${r.atr_pct??'—'}%</td>
-      <td>${r.rsi??'—'}</td>
-      <td>${r.vwap_side==='ABOVE'?'<span class="g">▲</span>':(r.vwap_side==='BELOW'?'<span class="r">▼</span>':'—')}</td>
-      <td>${r.ob_zone||'—'}</td>
-      <td style="color:#8b9bb4">${r.s1??'—'} / ${r.pp??'—'} / ${r.r1??'—'}</td>
-      <td><button onclick="planTrade('${r.name}',${r.ltp},${r.s1||r.ltp},${r.r1||r.ltp})">Plan</button></td>
-    </tr>`;
-  }).join('');
-}
-function setSec(s){SEL_SEC=s;LIMIT=40;render()}
-function setCap(c){SEL_CAP=c;LIMIT=40;render()}
-function setPreset(p){PRESET=p;LIMIT=40;render()}
-function loadMore(){LIMIT+=50;render()}
-function render(){
-  if(!DATA)return;
-  const rows=DATA.rows||[];
-  const idx=rows.filter(r=>r.name.startsWith("Nifty"));
-  let stk=rows.filter(r=>!r.name.startsWith("Nifty"));
-  const q=(document.getElementById("q").value||"").trim().toUpperCase();
-  const sortBy=document.getElementById("sort").value;
-
-  const bullAll=stk.filter(r=>r.strength>0).length;
-  const bearAll=stk.filter(r=>r.strength<0).length;
-  const totalBB=Math.max(bullAll+bearAll,1);
-  const bPct=Math.round((bullAll/totalBB)*100), rPct=100-bPct;
-
-  const topBuy=[...stk].filter(r=>r.strength>0)
-    .sort((a,b)=>((b.strength||0)*(b.vol_ratio||1))-((a.strength||0)*(a.vol_ratio||1))).slice(0,5);
-  const topSell=[...stk].filter(r=>r.strength<0)
-    .sort((a,b)=>((a.strength||0)*(a.vol_ratio||1))-((b.strength||0)*(b.vol_ratio||1))).slice(0,5);
-
-  const flowRow=(list,side)=>list.length?list.map(r=>`
-    <div class="bitem">
-      <div>
-        <a href="${tv(r.name,r.sector)}" target="_blank"><b>${r.name}</b></a>
-        <span class="tag">${r.sector||'NSE'}</span>
-        ${r.cap && (r.cap==='LARGE CAP'||r.cap==='MID CAP'||r.cap==='SMALL CAP') ? `<span class="tag">${r.cap.replace(' CAP','')}</span>` : ''}
-        ${r.spike?'<span class="y">⚡</span>':''}
-        <div style="color:#8b9bb4;font-size:.69rem;margin-top:2px">OB: ${r.ob_zone||'—'} | Vol: ${r.vol_ratio||1}x</div>
-      </div>
-      <div style="text-align:right">
-        <div class="${side==='BUY'?'g':'r'}"><b>${curSym(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div>
-        <div style="color:#8b9bb4;font-size:.69rem">Score: ${r.strength>=0?'+':''}${r.strength} | Conf: ${r.conf??0}</div>
-      </div>
-    </div>`).join(''):`<div style="padding:10px;color:#8b9bb4;font-size:.78rem">No ${side.toLowerCase()} flow yet.</div>`;
-
-  const flowPanel=`
-    <div class="bgrid">
-      <div class="box" style="margin:0;border-color:rgba(16,185,129,.45)">
-        <h2><span class="g">🟢 High Buying Flow (Top 5)</span><span style="color:#8b9bb4;font-size:.7rem">By Sector &amp; Vol</span></h2>
-        ${flowRow(topBuy,'BUY')}
-      </div>
-      <div class="box" style="margin:0;border-color:rgba(239,68,68,.45)">
-        <h2><span class="r">🔴 High Selling Flow (Top 5)</span><span style="color:#8b9bb4;font-size:.7rem">By Sector &amp; Vol</span></h2>
-        ${flowRow(topSell,'SELL')}
-      </div>
-    </div>`;
-
-  const secCards=(DATA.sectors||[]).map(s=>`<div class="card" style="cursor:pointer" onclick="setSec('${s.sector}')"><div class="lbl">${s.sector}</div><div class="val ${s.avg_score>=0?'g':'r'}">${s.avg_score>=0?'+':''}${s.avg_score}</div></div>`).join('');
-  document.getElementById("top").innerHTML=`
-    ${flowPanel}
-    <div class="grid">
-      ${idx.map(i=>`<div class="card"><div class="lbl">${i.name}</div><div class="val ${i.pct>=0?'g':'r'}">₹${fmt(i.ltp)}</div><div class="lbl ${i.pct>=0?'g':'r'}">${i.pct>=0?'+':''}${i.pct}%</div></div>`).join('')}
-      <div class="card"><div class="lbl">Bullish</div><div class="val g">${bullAll} (${bPct}%)</div></div>
-      <div class="card"><div class="lbl">Bearish</div><div class="val r">${bearAll} (${rPct}%)</div></div>
-      <div class="card"><div class="lbl">High Conv 🔥</div><div class="val g">${DATA.breadth?.high_conv??0}</div></div>
-      <div class="card"><div class="lbl">ORB / Spikes</div><div class="val y">${DATA.breadth?.orb??0} / ${DATA.breadth?.spikes??0}</div></div>
-    </div>
-    <div class="bar"><div class="bar-g" style="width:${bPct}%"></div><div class="bar-r" style="width:${rPct}%"></div></div>
-    ${secCards?`<div class="box"><h2><span>📊 Sector Flow (Tap to Filter)</span><span style="color:#8b9bb4;font-weight:400">${SEL_SEC}</span></h2><div class="grid" style="padding:8px;margin:0">${secCards}</div></div>`:''}
-  `;
-
-  if(SEL_CAP!=="ALL")stk=stk.filter(r=>r.cap===SEL_CAP);
-  if(SEL_SEC!=="ALL")stk=stk.filter(r=>r.sector===SEL_SEC);
-  if(q)stk=stk.filter(r=>r.name.toUpperCase().includes(q)||(r.sector||"").toUpperCase().includes(q)||(r.cap||"").toUpperCase().includes(q));
-  if(PRESET==="HC")stk=stk.filter(r=>(r.conf||0)>=75);
-  else if(PRESET==="ORB")stk=stk.filter(r=>r.orb&&r.orb!=="—");
-  else if(PRESET==="FVGBOS")stk=stk.filter(r=>r.fvg||r.bos);
-  else if(PRESET==="SPIKE")stk=stk.filter(r=>r.spike);
-  else if(PRESET==="RSI")stk=stk.filter(r=>r.rsi>=70||r.rsi<=30);
-
-  const caps=[["ALL","All Caps"],["LARGE CAP","Large Cap"],["MID CAP","Mid Cap"],["SMALL CAP","Small Cap"]];
-  document.getElementById("capBtns").innerHTML=caps.map(([k,l])=>`<button class="${SEL_CAP===k?'active':''}" onclick="setCap('${k}')">${l}</button>`).join('');
-
-  const presets=[["ALL","All"],["HC","🔥 High Conv (≥75)"],["ORB","🚀 ORB"],["FVGBOS","FVG / BOS"],["SPIKE","⚡ Spikes"],["RSI","RSI 70/30"]];
-  document.getElementById("presetBtns").innerHTML=presets.map(([k,l])=>`<button class="${PRESET===k?'active':''}" onclick="setPreset('${k}')">${l}</button>`).join('');
-
-  const secs=["ALL",...new Set((DATA.rows||[]).filter(r=>r.sector&&r.sector!=="INDEX").map(r=>r.sector))];
-  document.getElementById("secBtns").innerHTML=secs.map(s=>`<button class="${SEL_SEC===s?'active':''}" onclick="setSec('${s}')">${s}</button>`).join('');
-
-  const pinned=stk.filter(r=>PINS.includes(r.name));
-  const bull=stk.filter(r=>r.strength>0).sort((a,b)=>(b[sortBy]||0)-(a[sortBy]||0));
-  const bear=stk.filter(r=>r.strength<0).sort((a,b)=>sortBy==="strength"||sortBy==="pct"?(a[sortBy]||0)-(b[sortBy]||0):(b[sortBy]||0)-(a[sortBy]||0));
-
-  const bullShown=bull.slice(0,LIMIT);
-  const bearShown=bear.slice(0,LIMIT);
-
-  const head=`<tr><th>Stock (Chart)</th><th>Sector</th><th>Cap</th><th>LTP</th><th>Chg%</th><th>Conf</th><th>Score</th><th>ATR%</th><th>RSI</th><th>VWAP</th><th>5m OB</th><th>S1 / PP / R1</th><th></th></tr>`;
-  document.getElementById("app").innerHTML=`
-    ${pinned.length?`<div class="box"><h2><span>⭐ Pinned Watchlist</span><span class="y">${pinned.length}</span></h2><table>${head}${trs(pinned)}</table></div>`:''}
-    <div class="box"><h2><span>🟢 Bullish Strength Board</span><span class="g">${bullShown.length} / ${bull.length}</span></h2><table>${head}${trs(bullShown)}</table>${bull.length>LIMIT?`<button class="more-btn" onclick="loadMore()">Show More (${bull.length-LIMIT} left)</button>`:''}</div>
-    <div class="box"><h2><span>🔴 Bearish Strength Board</span><span class="r">${bearShown.length} / ${bear.length}</span></h2><table>${head}${trs(bearShown)}</table>${bear.length>LIMIT?`<button class="more-btn" onclick="loadMore()">Show More (${bear.length-LIMIT} left)</button>`:''}</div>
-  `;
-}
-
-function exportScannerCSV(){
-  if(!DATA)return;
-  const rows=[["Name","Sector","Cap","LTP","Pct","Conf","Strength","Swing","ATR_Pct","RSI","VWAP","ORB","FVG","BOS","OB","S1","PP","R1"],
-    ...(DATA.rows||[]).map(r=>[r.name,r.sector,r.cap||"",r.ltp,r.pct,r.conf,r.strength,r.swing,r.atr_pct,r.rsi,r.vwap_side,r.orb,r.fvg,r.bos,`"${r.ob_zone}"`,r.s1,r.pp,r.r1])];
-  const blob=new Blob([rows.map(r=>r.join(",")).join("\n")],{type:"text/csv"});
-  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="vara_scan.csv";a.click();
+  document.getElementById("crypto-app").innerHTML=buildBucketHTML((DATA.rows||[]).filter(r=>r.sector==="CRYPTO"),CMODE,true,(document.getElementById("csort")||{}).value||"pct_desc");
 }
 
 function calcRR(){
-  const cap=+document.getElementById("c_cap").value||0;
-  const riskPct=+document.getElementById("c_risk").value||0;
-  const entry=+document.getElementById("c_entry").value||0;
-  const sl=+document.getElementById("c_sl").value||0;
-  const tgt=+document.getElementById("c_tgt").value||0;
-  const maxRisk=cap*(riskPct/100);
-  const perShare=Math.abs(entry-sl);
-  const qty=perShare>0?Math.floor(maxRisk/perShare):0;
-  const reward=Math.abs(tgt-entry);
-  const rr=perShare>0?(reward/perShare).toFixed(2):"—";
-  const posVal=qty*entry;
+  const cap=+document.getElementById("c_cap").value||0, riskPct=+document.getElementById("c_risk").value||0;
+  const entry=+document.getElementById("c_entry").value||0, sl=+document.getElementById("c_sl").value||0, tgt=+document.getElementById("c_tgt").value||0;
+  const maxRisk=cap*(riskPct/100), perShare=Math.abs(entry-sl), qty=perShare>0?Math.floor(maxRisk/perShare):0;
+  const rr=perShare>0?(Math.abs(tgt-entry)/perShare).toFixed(2):"—";
   document.getElementById("c_out").innerHTML=`
-    <div class="card"><div class="lbl">Risk Budget</div><div class="val r">₹${fmt(maxRisk)}</div></div>
-    <div class="card"><div class="lbl">Exact Qty</div><div class="val b">${qty}</div></div>
-    <div class="card"><div class="lbl">Position Value</div><div class="val">₹${fmt(posVal)}</div></div>
-    <div class="card"><div class="lbl">R:R Ratio</div><div class="val g">1 : ${rr}</div></div>
-  `;
+    <div class="card"><div class="stat-lbl">Risk Budget</div><div class="stat-val r">₹${fmt(maxRisk)}</div></div>
+    <div class="card"><div class="stat-lbl">Exact Qty</div><div class="stat-val b">${qty}</div></div>
+    <div class="card"><div class="stat-lbl">Position Value</div><div class="stat-val">₹${fmt(qty*entry)}</div></div>
+    <div class="card"><div class="stat-lbl">R:R Ratio</div><div class="stat-val g">1 : ${rr}</div></div>`;
 }
-
 function addTrade(){
-  const sym=(document.getElementById("j_sym").value||"").trim().toUpperCase();
-  const side=document.getElementById("j_side").value;
-  const entry=+document.getElementById("j_entry").value||0;
-  const exit=+document.getElementById("j_exit").value||0;
-  const qty=+document.getElementById("j_qty").value||1;
-  const note=document.getElementById("j_note").value||"";
-  if(!sym||!entry||!exit)return alert("Enter Stock, Entry, and Exit price.");
+  const sym=(document.getElementById("j_sym").value||"").trim().toUpperCase(), side=document.getElementById("j_side").value;
+  const entry=+document.getElementById("j_entry").value||0, exit=+document.getElementById("j_exit").value||0;
+  const qty=+document.getElementById("j_qty").value||1, note=document.getElementById("j_note").value||"";
+  if(!sym||!entry||!exit) return alert("Enter Symbol, Entry, and Exit.");
   const pnl=side==="LONG"?(exit-entry)*qty:(entry-exit)*qty;
   TRADES.unshift({date:new Date().toLocaleDateString("en-IN"),sym,side,entry,exit,qty,pnl:Math.round(pnl*100)/100,note});
   localStorage.setItem("vara_trades",JSON.stringify(TRADES));
@@ -464,60 +466,46 @@ function addTrade(){
   renderJournal();
 }
 function delTrade(i){TRADES.splice(i,1);localStorage.setItem("vara_trades",JSON.stringify(TRADES));renderJournal()}
-function clearTrades(){if(confirm("Delete all journal trades?")){TRADES=[];localStorage.setItem("vara_trades","[]");renderJournal()}}
-
+function clearTrades(){if(confirm("Delete all trades?")){TRADES=[];localStorage.setItem("vara_trades","[]");renderJournal()}}
 function renderJournal(){
   const wins=TRADES.filter(t=>t.pnl>0), losses=TRADES.filter(t=>t.pnl<0);
-  const net=TRADES.reduce((a,b)=>a+b.pnl,0);
-  const gWin=wins.reduce((a,b)=>a+b.pnl,0), gLoss=Math.abs(losses.reduce((a,b)=>a+b.pnl,0));
-  const wr=TRADES.length?((wins.length/TRADES.length)*100).toFixed(1):"0.0";
-  const pf=gLoss>0?(gWin/gLoss).toFixed(2):(gWin>0?"∞":"0.00");
+  const net=TRADES.reduce((a,b)=>a+b.pnl,0), gWin=wins.reduce((a,b)=>a+b.pnl,0), gLoss=Math.abs(losses.reduce((a,b)=>a+b.pnl,0));
   document.getElementById("j_stats").innerHTML=`
-    <div class="card"><div class="lbl">Total Trades</div><div class="val">${TRADES.length}</div></div>
-    <div class="card"><div class="lbl">Net P&amp;L</div><div class="val ${net>=0?'g':'r'}">₹${fmt(net)}</div></div>
-    <div class="card"><div class="lbl">Win Rate</div><div class="val b">${wr}%</div></div>
-    <div class="card"><div class="lbl">Profit Factor</div><div class="val y">${pf}</div></div>
-  `;
-
-  const bySym={};
-  TRADES.forEach(t=>bySym[t.sym]=(bySym[t.sym]||0)+t.pnl);
-  const symArr=Object.entries(bySym).sort((a,b)=>b[1]-a[1]);
-  document.getElementById("j_best").textContent=symArr.length?`Best: ${symArr[0][0]} (₹${fmt(symArr[0][1])}) | Worst: ${symArr[symArr.length-1][0]} (₹${fmt(symArr[symArr.length-1][1])})`:"";
-
-  const chron=[...TRADES].reverse();
-  let cum=0;
-  const pts=[0,...chron.map(t=>cum+=t.pnl)];
+    <div class="card"><div class="stat-lbl">Trades</div><div class="stat-val">${TRADES.length}</div></div>
+    <div class="card"><div class="stat-lbl">Net P&amp;L</div><div class="stat-val ${net>=0?'g':'r'}">₹${fmt(net)}</div></div>
+    <div class="card"><div class="stat-lbl">Win Rate</div><div class="stat-val b">${TRADES.length?((wins.length/TRADES.length)*100).toFixed(1):"0.0"}%</div></div>
+    <div class="card"><div class="stat-lbl">Profit Factor</div><div class="stat-val y">${gLoss>0?(gWin/gLoss).toFixed(2):(gWin>0?"∞":"0.00")}</div></div>`;
+  const chron=[...TRADES].reverse(); let cum=0; const pts=[0,...chron.map(t=>cum+=t.pnl)];
   if(pts.length>1){
     const minV=Math.min(...pts), maxV=Math.max(...pts), span=Math.max(maxV-minV,1);
-    const W=600, H=110;
-    const coords=pts.map((v,i)=>`${(i/(pts.length-1))*W},${H-((v-minV)/span)*H}`).join(" ");
-    const stroke=net>=0?"#10b981":"#ef4444";
-    document.getElementById("j_chart").innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:110px;display:block"><polyline fill="none" stroke="${stroke}" stroke-width="3" points="${coords}"/></svg>`;
-  } else {
-    document.getElementById("j_chart").innerHTML=`<div style="color:#8b9bb4;font-size:.8rem">Log at least 1 trade to draw your equity curve.</div>`;
-  }
-
-  document.getElementById("j_rows").innerHTML=TRADES.length?TRADES.map((t,i)=>`
-    <tr><td>${t.date}</td><td><b>${t.sym}</b></td><td>${t.side}</td><td>₹${fmt(t.entry)}</td><td>₹${fmt(t.exit)}</td><td>${t.qty}</td>
-    <td class="${t.pnl>=0?'g':'r'}"><b>${t.pnl>=0?'+':''}₹${fmt(t.pnl)}</b></td><td>${t.note}</td>
-    <td><button onclick="delTrade(${i})">✕</button></td></tr>`).join(''):'<tr><td colspan="9" style="color:#8b9bb4">No trades logged yet.</td></tr>';
+    const coords=pts.map((v,i)=>`${(i/(pts.length-1))*600},${100-((v-minV)/span)*100}`).join(" ");
+    document.getElementById("j_chart").innerHTML=`<svg viewBox="0 0 600 100" style="width:100%;height:100px;display:block"><polyline fill="none" stroke="${net>=0?'#26a69a':'#ef5350'}" stroke-width="2.5" points="${coords}"/></svg>`;
+  } else { document.getElementById("j_chart").innerHTML=`<div class="mut">Log a trade to draw your equity curve.</div>`; }
+  document.getElementById("j_rows").innerHTML=TRADES.length?TRADES.map((t,i)=>`<tr><td>${t.date}</td><td><b>${t.sym}</b></td><td>${t.side}</td><td>${fmt(t.entry)}</td><td>${fmt(t.exit)}</td><td>${t.qty}</td><td class="${t.pnl>=0?'g':'r'}"><b>${t.pnl>=0?'+':''}₹${fmt(t.pnl)}</b></td><td>${t.note}</td><td><button onclick="delTrade(${i})">✕</button></td></tr>`).join(''):'<tr><td colspan="9" class="mut">No trades yet.</td></tr>';
+}
+function exportScannerCSV(){
+  if(!DATA) return;
+  const rows=[["Name","Sector","Cap","LTP","Pct","Conf","Strength","ATR_Pct","RSI","VWAP","OB","S1","PP","R1"],...(DATA.rows||[]).map(r=>[r.name,r.sector,r.cap||"",r.ltp,r.pct,r.conf,r.strength,r.atr_pct,r.rsi,r.vwap_side,`"${r.ob_zone}"`,r.s1,r.pp,r.r1])];
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([rows.map(r=>r.join(",")).join("\n")],{type:"text/csv"}));a.download="vara_scan.csv";a.click();
 }
 function exportCSV(){
-  const rows=[["Date","Stock","Side","Entry","Exit","Qty","PnL","Tag"],...TRADES.map(t=>[t.date,t.sym,t.side,t.entry,t.exit,t.qty,t.pnl,t.note])];
-  const blob=new Blob([rows.map(r=>r.join(",")).join("\n")],{type:"text/csv"});
-  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="vara_trading_journal.csv";a.click();
+  const rows=[["Date","Symbol","Side","Entry","Exit","Qty","PnL","Tag"],...TRADES.map(t=>[t.date,t.sym,t.side,t.entry,t.exit,t.qty,t.pnl,t.note])];
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([rows.map(r=>r.join(",")).join("\n")],{type:"text/csv"}));a.download="vara_journal.csv";a.click();
 }
 
 function load(){
   fetch("data.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(d=>{
     DATA=d;
     document.getElementById("meta").textContent=`Updated: ${d.updated_at} | Auto-refresh: 60s`;
-    document.getElementById("controls").style.display="flex";
-    if(ACTIVE_TAB==="scanner") render();
-    else if(ACTIVE_TAB==="buckets") renderBuckets();
-    else if(ACTIVE_TAB==="crypto") renderCrypto();
+    renderTickerTape();
+    if(!ACTIVE_SYM && (d.rows||[]).length){
+      const first=(d.rows||[]).find(x=>x.name==="Nifty 50")||d.rows[0];
+      selectSymbol(first.name);
+    } else if(ACTIVE_TAB==="terminal") { renderWL(); }
+    else if(ACTIVE_TAB==="buckets") { renderBuckets(); }
+    else if(ACTIVE_TAB==="crypto") { renderCrypto(); }
   }).catch(e=>{
-    document.getElementById("app").innerHTML=`<div class="card" style="color:#ef4444">Error loading data.json: ${e.message}</div>`;
+    document.getElementById("meta").textContent="Error: "+e.message;
   });
 }
 load();
