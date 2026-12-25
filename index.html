@@ -9,7 +9,7 @@ body{margin:0;padding:12px;background:#0b0f19;color:#e6ecf5;font-family:system-u
 h1{font-size:1.2rem;margin:0 0 3px}
 .sub{color:#8b9bb4;font-size:.8rem;margin-bottom:10px}
 .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
-.tab{background:#131a2a;color:#e6ecf5;border:1px solid #232d45;border-radius:8px;padding:7px 12px;font-size:.82rem;cursor:pointer}
+.tab{background:#131a2a;color:#e6ecf5;border:1px solid #232d45;border-radius:8px;padding:7px 11px;font-size:.8rem;cursor:pointer}
 .tab.active{background:#1d4ed8;border-color:#3b82f6}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;margin-bottom:12px}
 .card{background:#131a2a;border:1px solid #232d45;border-radius:10px;padding:9px;text-align:center}
@@ -35,6 +35,8 @@ th{color:#8b9bb4;font-size:.66rem;text-transform:uppercase}
 a{color:#60a5fa;text-decoration:none}
 .star{cursor:pointer;font-size:.9rem;margin-right:3px;user-select:none}
 .form-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;padding:12px}
+.bgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:12px}
+.bitem{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-bottom:1px solid #232d45;font-size:.79rem;gap:6px}
 .foot{text-align:center;font-size:.75rem;color:#8b9bb4;margin:16px 0 6px}
 .hidden{display:none}
 </style>
@@ -45,8 +47,10 @@ a{color:#60a5fa;text-decoration:none}
 
 <div class="tabs">
   <button class="tab active" id="tbtn-scanner" onclick="showTab('scanner')">📊 Live Scanner</button>
-  <button class="tab" id="tbtn-calc" onclick="showTab('calc')">🧮 R:R Calculator</button>
-  <button class="tab" id="tbtn-journal" onclick="showTab('journal')">📓 Trading Journal</button>
+  <button class="tab" id="tbtn-buckets" onclick="showTab('buckets')">📈 % Buckets</button>
+  <button class="tab" id="tbtn-crypto" onclick="showTab('crypto')">🪙 Crypto %</button>
+  <button class="tab" id="tbtn-calc" onclick="showTab('calc')">🧮 R:R Calc</button>
+  <button class="tab" id="tbtn-journal" onclick="showTab('journal')">📓 Journal</button>
 </div>
 
 <!-- SCANNER TAB -->
@@ -67,6 +71,26 @@ a{color:#60a5fa;text-decoration:none}
     <div id="secBtns" style="display:flex;flex-wrap:wrap;gap:5px;width:100%"></div>
   </div>
   <div id="app"></div>
+</div>
+
+<!-- % BUCKETS TAB (STOCKS / GLOBAL) -->
+<div id="tab-buckets" class="hidden">
+  <div class="controls">
+    <button id="bmode-G" class="active" onclick="setBucketMode('G')">🟢 Gainers</button>
+    <button id="bmode-L" onclick="setBucketMode('L')">🔴 Losers</button>
+    <button id="bmode-B" onclick="setBucketMode('B')">Both</button>
+  </div>
+  <div id="buckets-app"></div>
+</div>
+
+<!-- CRYPTO % BUCKETS TAB -->
+<div id="tab-crypto" class="hidden">
+  <div class="controls">
+    <button id="cmode-G" class="active" onclick="setCryptoMode('G')">🟢 Crypto Gainers</button>
+    <button id="cmode-L" onclick="setCryptoMode('L')">🔴 Crypto Losers</button>
+    <button id="cmode-B" onclick="setCryptoMode('B')">Both</button>
+  </div>
+  <div id="crypto-app"></div>
 </div>
 
 <!-- CALCULATOR TAB -->
@@ -118,20 +142,98 @@ a{color:#60a5fa;text-decoration:none}
 </div>
 
 <script>
-let DATA=null, SEL_SEC="ALL", PRESET="ALL";
+let DATA=null, SEL_SEC="ALL", PRESET="ALL", BMODE="G", CMODE="G";
 let PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]");
 let TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
 
+const BUCKETS = [
+  { key:"0-1", label:"0% – 1%", test:a => a > 0 && a < 2 },
+  { key:"2-3", label:"2% – 3%", test:a => a >= 2 && a < 4 },
+  { key:"4-7", label:"4% – 7%", test:a => a >= 4 && a < 8 },
+  { key:"8-10", label:"8% – 10%", test:a => a >= 8 && a <= 10 },
+  { key:"10+", label:"> 10%", test:a => a > 10 },
+];
+
 function fmt(n){return Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}
-function tv(name){return `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(name)}`}
+function curSym(r){
+  if(r.sector==="CRYPTO"||r.sector==="GLOBAL"||r.sector==="COMMODITY") return "$";
+  if(r.sector==="FOREX") return "";
+  return "₹";
+}
+function tv(name,sector){
+  if(sector==="CRYPTO") return `https://www.tradingview.com/chart/?symbol=BINANCE%3A${encodeURIComponent(name)}USDT`;
+  return `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(name)}`;
+}
 function showTab(id){
-  ["scanner","calc","journal"].forEach(t=>{
+  ["scanner","buckets","crypto","calc","journal"].forEach(t=>{
     document.getElementById("tab-"+t).classList.toggle("hidden",t!==id);
     document.getElementById("tbtn-"+t).classList.toggle("active",t===id);
   });
-  if(id==="calc")calcRR();
-  if(id==="journal")renderJournal();
+  if(id==="buckets") renderBuckets();
+  if(id==="crypto") renderCrypto();
+  if(id==="calc") calcRR();
+  if(id==="journal") renderJournal();
 }
+function setBucketMode(m){
+  BMODE=m;
+  ["G","L","B"].forEach(x=>document.getElementById("bmode-"+x).classList.toggle("active",x===m));
+  renderBuckets();
+}
+function setCryptoMode(m){
+  CMODE=m;
+  ["G","L","B"].forEach(x=>document.getElementById("cmode-"+x).classList.toggle("active",x===m));
+  renderCrypto();
+}
+function buildBucketHTML(items, mode, isCrypto){
+  if(!items.length) return `<div class="box" style="padding:14px;color:#8b9bb4">No ${isCrypto?"crypto":"stock"} data found yet in data.json.</div>`;
+  const gainers = items.filter(r=>(r.pct||0)>0).sort((a,b)=>b.pct-a.pct);
+  const losers  = items.filter(r=>(r.pct||0)<0).sort((a,b)=>a.pct-b.pct);
+
+  const renderRow = (r, side) => `
+    <div class="bitem">
+      <div>
+        <a href="${tv(r.name,r.sector)}" target="_blank"><b>${r.name}</b></a>
+        <span class="tag">${r.sector||'NSE'}</span>
+        ${r.spike?'<span class="y">⚡</span>':''}
+        <div style="color:#8b9bb4;font-size:.69rem;margin-top:2px">Vol: ${r.vol_ratio||1}x | Conf: ${r.conf??0} | OB: ${r.ob_zone||'—'}</div>
+      </div>
+      <div style="text-align:right">
+        <div class="${side==='G'?'g':'r'}"><b>${curSym(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div>
+        <div style="color:#8b9bb4;font-size:.69rem">Score: ${r.strength>=0?'+':''}${r.strength}</div>
+      </div>
+    </div>`;
+
+  const renderSide = (list, side, title) => {
+    const summary = BUCKETS.map(b=>{
+      const cnt = list.filter(r=>b.test(Math.abs(r.pct||0))).length;
+      return `<div class="card"><div class="lbl">${b.label}</div><div class="val ${side==='G'?'g':'r'}">${cnt}</div></div>`;
+    }).join('');
+    const boxes = BUCKETS.map(b=>{
+      const sub = list.filter(r=>b.test(Math.abs(r.pct||0)));
+      return `<div class="box" style="margin:0;border-color:${side==='G'?'rgba(16,185,129,.35)':'rgba(239,68,68,.35)'}">
+        <h2><span class="${side==='G'?'g':'r'}">${title} ${b.label}</span><span class="tag">${sub.length}</span></h2>
+        ${sub.length ? sub.slice(0,40).map(r=>renderRow(r,side)).join('') : `<div style="padding:10px;color:#8b9bb4;font-size:.78rem">No items in ${b.label}.</div>`}
+      </div>`;
+    }).join('');
+    return `<div class="grid">${summary}</div><div class="bgrid">${boxes}</div>`;
+  };
+
+  let out = "";
+  if(mode==="G" || mode==="B") out += renderSide(gainers, "G", "🟢 Gainers");
+  if(mode==="L" || mode==="B") out += renderSide(losers, "L", "🔴 Losers");
+  return out;
+}
+function renderBuckets(){
+  if(!DATA) return;
+  const stocks = (DATA.rows||[]).filter(r=>r.sector!=="INDEX" && r.sector!=="CRYPTO");
+  document.getElementById("buckets-app").innerHTML = buildBucketHTML(stocks, BMODE, false);
+}
+function renderCrypto(){
+  if(!DATA) return;
+  const coins = (DATA.rows||[]).filter(r=>r.sector==="CRYPTO");
+  document.getElementById("crypto-app").innerHTML = buildBucketHTML(coins, CMODE, true);
+}
+
 function planTrade(name,entry,s1,r1){
   document.getElementById("c_title").textContent=`🧮 Trade Plan: ${name}`;
   document.getElementById("c_entry").value=entry;
@@ -154,9 +256,9 @@ function trs(list){
     const bos=r.bos?'<span class="tag tag-bos">BOS</span>':'';
     const ema=r.ema_trend==="UP"?'<span class="g">↑</span>':(r.ema_trend==="DOWN"?'<span class="r">↓</span>':'');
     return `<tr>
-      <td><span class="star" onclick="togglePin('${r.name}')">${pinned?'⭐':'☆'}</span><a href="${tv(r.name)}" target="_blank"><b>${r.name}</b></a> ${ema}${r.spike?' <span class="y">⚡</span>':''}${hc}${orb}${fvg}${bos}</td>
+      <td><span class="star" onclick="togglePin('${r.name}')">${pinned?'⭐':'☆'}</span><a href="${tv(r.name,r.sector)}" target="_blank"><b>${r.name}</b></a> ${ema}${r.spike?' <span class="y">⚡</span>':''}${hc}${orb}${fvg}${bos}</td>
       <td style="color:#8b9bb4">${r.sector||''}</td>
-      <td>₹${fmt(r.ltp)}</td>
+      <td>${curSym(r)}${fmt(r.ltp)}</td>
       <td class="${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</td>
       <td class="${(r.conf||0)>=75?'g':((r.conf||0)>=50?'y':'')}"><b>${r.conf??0}</b></td>
       <td class="${r.strength>=0?'g':'r'}">${r.strength>=0?'+':''}${r.strength}</td>
@@ -184,28 +286,27 @@ function render(){
   const totalBB=Math.max(bullAll+bearAll,1);
   const bPct=Math.round((bullAll/totalBB)*100), rPct=100-bPct;
 
-  // High Order Flow (Top 5 Buying & Selling right at the top)
   const topBuy=[...stk].filter(r=>r.strength>0)
     .sort((a,b)=>((b.strength||0)*(b.vol_ratio||1))-((a.strength||0)*(a.vol_ratio||1))).slice(0,5);
   const topSell=[...stk].filter(r=>r.strength<0)
     .sort((a,b)=>((a.strength||0)*(a.vol_ratio||1))-((b.strength||0)*(b.vol_ratio||1))).slice(0,5);
 
   const flowRow=(list,side)=>list.length?list.map(r=>`
-    <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-bottom:1px solid #232d45;font-size:.79rem;gap:6px">
+    <div class="bitem">
       <div>
-        <a href="${tv(r.name)}" target="_blank"><b>${r.name}</b></a>
+        <a href="${tv(r.name,r.sector)}" target="_blank"><b>${r.name}</b></a>
         <span class="tag">${r.sector||'NSE'}</span>
         ${r.spike?'<span class="y">⚡</span>':''}
         <div style="color:#8b9bb4;font-size:.69rem;margin-top:2px">OB: ${r.ob_zone||'—'} | Vol: ${r.vol_ratio||1}x</div>
       </div>
       <div style="text-align:right">
-        <div class="${side==='BUY'?'g':'r'}"><b>₹${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div>
+        <div class="${side==='BUY'?'g':'r'}"><b>${curSym(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div>
         <div style="color:#8b9bb4;font-size:.69rem">Score: ${r.strength>=0?'+':''}${r.strength} | Conf: ${r.conf??0}</div>
       </div>
     </div>`).join(''):`<div style="padding:10px;color:#8b9bb4;font-size:.78rem">No ${side.toLowerCase()} flow yet.</div>`;
 
   const flowPanel=`
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:12px">
+    <div class="bgrid">
       <div class="box" style="margin:0;border-color:rgba(16,185,129,.45)">
         <h2><span class="g">🟢 High Buying Flow (Top 5)</span><span style="color:#8b9bb4;font-size:.7rem">By Sector &amp; Vol</span></h2>
         ${flowRow(topBuy,'BUY')}
@@ -349,6 +450,8 @@ function load(){
     document.getElementById("meta").textContent=`Updated: ${d.updated_at} | Auto-refresh: 60s`;
     document.getElementById("controls").style.display="flex";
     render();
+    renderBuckets();
+    renderCrypto();
   }).catch(e=>{
     document.getElementById("app").innerHTML=`<div class="card" style="color:#ef4444">Error loading data.json: ${e.message}</div>`;
   });
