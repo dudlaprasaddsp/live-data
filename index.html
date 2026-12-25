@@ -1,234 +1,54 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vara Live Market Pulse — Strength & Order Block Board</title>
-  <style>
-    :root {
-      --bg: #0b0f19;
-      --card: #131a2a;
-      --border: #232d45;
-      --text: #e6ecf5;
-      --muted: #8b9bb4;
-      --bull: #10b981;
-      --bull-bg: rgba(16, 185, 129, 0.14);
-      --bear: #ef4444;
-      --bear-bg: rgba(239, 68, 68, 0.14);
-      --warn: #f59e0b;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      padding: 16px;
-      max-width: 1100px;
-      margin: 0 auto;
-    }
-    header {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 16px;
-      padding-bottom: 12px;
-      border-bottom: 1px solid var(--border);
-    }
-    h1 { font-size: 1.25rem; font-weight: 700; }
-    .meta { font-size: 0.85rem; color: var(--muted); }
-    .summary {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-      gap: 10px;
-      margin-bottom: 18px;
-    }
-    .stat {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      text-align: center;
-    }
-    .stat .label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
-    .stat .value { font-size: 1.3rem; font-weight: 700; margin-top: 4px; }
-    .bull { color: var(--bull); }
-    .bear { color: var(--bear); }
-    .warn { color: var(--warn); }
-    .boards {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 14px;
-      margin-bottom: 20px;
-    }
-    .panel {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      overflow: hidden;
-    }
-    .panel h2 {
-      font-size: 0.95rem;
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-    }
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
-    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
-    th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; }
-    tr:last-child td { border-bottom: none; }
-    .badge {
-      display: inline-block;
-      padding: 2px 7px;
-      border-radius: 6px;
-      font-size: 0.78rem;
-      font-weight: 600;
-    }
-    .badge-bull { background: var(--bull-bg); color: var(--bull); }
-    .badge-bear { background: var(--bear-bg); color: var(--bear); }
-    .status {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 24px;
-      text-align: center;
-      color: var(--muted);
-    }
-    footer {
-      margin-top: 20px;
-      text-align: center;
-      font-size: 0.78rem;
-      color: var(--muted);
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vara Live Market Pulse</title>
+<style>
+body{margin:0;padding:14px;background:#0b0f19;color:#e6ecf5;font-family:system-ui,sans-serif;max-width:960px;margin:auto}
+h1{font-size:1.2rem;margin:0 0 4px}
+.sub{color:#8b9bb4;font-size:.82rem;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:16px}
+.card{background:#131a2a;border:1px solid #232d45;border-radius:10px;padding:10px;text-align:center}
+.lbl{font-size:.72rem;color:#8b9bb4;text-transform:uppercase}
+.val{font-size:1.15rem;font-weight:700;margin-top:3px}
+.g{color:#10b981}.r{color:#ef4444}.y{color:#f59e0b}
+.box{background:#131a2a;border:1px solid #232d45;border-radius:10px;margin-bottom:14px;overflow-x:auto}
+.box h2{font-size:.9rem;margin:0;padding:10px 12px;border-bottom:1px solid #232d45}
+table{width:100%;border-collapse:collapse;font-size:.82rem}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #232d45;white-space:nowrap}
+th{color:#8b9bb4;font-size:.72rem;text-transform:uppercase}
+</style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>Vara Live Market Pulse</h1>
-      <div class="meta" id="meta">Loading live market data…</div>
+<h1>Vara Live Market Pulse</h1>
+<div class="sub" id="meta">Loading data.json…</div>
+<div id="app"></div>
+<script>
+function fmt(n){return Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}
+function trs(list){
+  if(!list.length)return '<tr><td colspan="5" style="color:#8b9bb4">None</td></tr>';
+  return list.map(r=>`<tr><td><b>${r.name}</b>${r.spike?' ⚡':''}</td><td>₹${fmt(r.ltp)}</td><td class="${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</td><td class="${r.strength>=0?'g':'r'}"><b>${r.strength>=0?'+':''}${r.strength}</b></td><td>${r.ob_zone||'—'}</td></tr>`).join('');
+}
+fetch("data.json?t="+Date.now()).then(r=>r.json()).then(d=>{
+  document.getElementById("meta").textContent=`Updated: ${d.updated_at} | ${d.source}`;
+  const rows=d.rows||[];
+  const idx=rows.filter(r=>r.name.startsWith("Nifty"));
+  const stk=rows.filter(r=>!r.name.startsWith("Nifty"));
+  const bull=stk.filter(r=>r.strength>0).sort((a,b)=>b.strength-a.strength);
+  const bear=stk.filter(r=>r.strength<0).sort((a,b)=>a.strength-b.strength);
+  document.getElementById("app").innerHTML=`
+    <div class="grid">
+      ${idx.map(i=>`<div class="card"><div class="lbl">${i.name}</div><div class="val ${i.pct>=0?'g':'r'}">₹${fmt(i.ltp)}</div><div class="lbl ${i.pct>=0?'g':'r'}">${i.pct>=0?'+':''}${i.pct}%</div></div>`).join('')}
+      <div class="card"><div class="lbl">Bullish</div><div class="val g">${bull.length}</div></div>
+      <div class="card"><div class="lbl">Bearish</div><div class="val r">${bear.length}</div></div>
+      <div class="card"><div class="lbl">Spikes ⚡</div><div class="val y">${d.breadth?.spikes??0}</div></div>
     </div>
-    <div class="meta" id="source"></div>
-  </header>
-
-  <div id="content">
-    <div class="status">Fetching latest <code>data.json</code>…</div>
-  </div>
-
-  <footer>
-    Chart zones inferred from OHLCV &amp; 5m candles — not real institutional/FII/DII pending orders. Auto-refreshes every 60s.
-  </footer>
-
-  <script>
-    function fmtPrice(n) {
-      return Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    }
-
-    function renderRows(list) {
-      if (!list.length) {
-        return `<tr><td colspan="5" style="color:var(--muted);text-align:center;">No qualifying stocks right now</td></tr>`;
-      }
-      return list.map(r => {
-        const cls = r.strength >= 0 ? "bull" : "bear";
-        const badgeCls = r.strength >= 0 ? "badge-bull" : "badge-bear";
-        const sign = r.pct >= 0 ? "+" : "";
-        const sSign = r.strength >= 0 ? "+" : "";
-        const spike = r.spike ? ` <span class="warn" title="Volume Spike ${r.vol_ratio}x">⚡</span>` : "";
-        return `
-          <tr>
-            <td><strong>${r.name}</strong>${spike}</td>
-            <td>₹${fmtPrice(r.ltp)}</td>
-            <td class="${r.pct >= 0 ? "bull" : "bear"}">${sign}${Number(r.pct).toFixed(2)}%</td>
-            <td><span class="badge ${badgeCls}">${sSign}${Number(r.strength).toFixed(2)}</span></td>
-            <td>${r.ob_zone || "—"}</td>
-          </tr>
-        `;
-      }).join("");
-    }
-
-    async function loadDashboard() {
-      try {
-        const res = await fetch(`data.json?t=${Date.now()}`, { cache: "no-store" });
-        if (!res.ok) throw new Error(`HTTP ${res.status} — data.json not found yet`);
-        const data = await res.json();
-
-        document.getElementById("meta").textContent = `Updated: ${data.updated_at || "—"}`;
-        document.getElementById("source").textContent = `Source: ${data.source || "—"}`;
-
-        const rows = Array.isArray(data.rows) ? data.rows : [];
-        const indices = rows.filter(r => r.name && r.name.startsWith("Nifty"));
-        const stocks = rows.filter(r => r.name && !r.name.startsWith("Nifty"));
-
-        const bullish = stocks.filter(r => r.strength > 0).sort((a, b) => b.strength - a.strength);
-        const bearish = stocks.filter(r => r.strength < 0).sort((a, b) => a.strength - b.strength);
-        const spikes = data.breadth ? data.breadth.spikes : stocks.filter(r => r.spike).length;
-
-        const idxCards = indices.map(i => `
-          <div class="stat">
-            <div class="label">${i.name}</div>
-            <div class="value ${i.pct >= 0 ? "bull" : "bear"}">₹${fmtPrice(i.ltp)}</div>
-            <div class="meta ${i.pct >= 0 ? "bull" : "bear"}">${i.pct >= 0 ? "+" : ""}${Number(i.pct).toFixed(2)}%</div>
-          </div>
-        `).join("");
-
-        document.getElementById("content").innerHTML = `
-          <div class="summary">
-            ${idxCards}
-            <div class="stat">
-              <div class="label">Bullish</div>
-              <div class="value bull">${bullish.length}</div>
-            </div>
-            <div class="stat">
-              <div class="label">Bearish</div>
-              <div class="value bear">${bearish.length}</div>
-            </div>
-            <div class="stat">
-              <div class="label">Vol Spikes ⚡</div>
-              <div class="value warn">${spikes}</div>
-            </div>
-          </div>
-
-          <div class="boards">
-            <div class="panel">
-              <h2><span>🟢 Bullish Strength Board</span><span class="bull">${bullish.length}</span></h2>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr><th>Stock</th><th>LTP</th><th>Chg%</th><th>Score</th><th>5m OB Zone</th></tr>
-                  </thead>
-                  <tbody>${renderRows(bullish)}</tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="panel">
-              <h2><span>🔴 Bearish Strength Board</span><span class="bear">${bearish.length}</span></h2>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr><th>Stock</th><th>LTP</th><th>Chg%</th><th>Score</th><th>5m OB Zone</th></tr>
-                  </thead>
-                  <tbody>${renderRows(bearish)}</tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        `;
-      } catch (err) {
-        document.getElementById("content").innerHTML = `
-          <div class="status">
-            Waiting for <code>data.json</code>…<br/>
-            <small style="display:block;margin-top:6px;">${err.message}</small>
-          </div>
-        `;
-      }
-    }
-
-    loadDashboard();
-    setInterval(loadDashboard, 60000);
-  </script>
+    <div class="box"><h2>🟢 Bullish Strength Board (${bull.length})</h2><table><tr><th>Stock</th><th>LTP</th><th>Chg%</th><th>Score</th><th>5m OB</th></tr>${trs(bull)}</table></div>
+    <div class="box"><h2>🔴 Bearish Strength Board (${bear.length})</h2><table><tr><th>Stock</th><th>LTP</th><th>Chg%</th><th>Score</th><th>5m OB</th></tr>${trs(bear)}</table></div>`;
+}).catch(e=>{
+  document.getElementById("app").innerHTML=`<div class="card" style="color:#ef4444">Error loading data.json: ${e.message}</div>`;
+});
+</script>
 </body>
 </html>
