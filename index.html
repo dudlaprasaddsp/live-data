@@ -238,13 +238,13 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
   <div id="crypto-app"></div>
 </div>
 
-<!-- TAB 4: REPLAY (1m/5m/20Y) + TRENDLINES & ZONES -->
+<!-- TAB 4: REPLAY (1m/3m/5m/15m/30m/1H/4H/1D/1W/20Y) + TRENDLINES & ZONES -->
 <div id="tab-history" class="panel hidden">
   <div class="box">
     <h2>
       <span>🕯️ Candlestick Replay &amp; Drawing Tools</span>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-        <select id="h_sym" onchange="resetReplay()"></select>
+        <select id="h_sym" onchange="onHistorySymChange()"></select>
         <a id="h_tv_replay" href="https://www.tradingview.com" target="_blank"><button class="btn-primary">TV 1m/5m Replay ↗</button></a>
       </div>
     </h2>
@@ -260,15 +260,20 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
         <option value="50">5x</option>
         <option value="20">10x</option>
       </select>
-      <select id="rp-tf" onchange="renderHistory()">
-        <option value="52">1Y (52W)</option>
-        <option value="104" selected>2Y (104W)</option>
-        <option value="260">5Y (260W)</option>
-        <option value="520">10Y (520W)</option>
-        <option value="9999">20Y (All)</option>
+      <select id="rp-tf" onchange="switchReplayTF()">
+        <option value="1m">1m</option>
+        <option value="3m">3m</option>
+        <option value="5m">5m</option>
+        <option value="15m">15m</option>
+        <option value="30m">30m</option>
+        <option value="1h">1H</option>
+        <option value="4h">4H</option>
+        <option value="1d">1D</option>
+        <option value="1w" selected>1W (20Y)</option>
       </select>
+      <button id="rp-mode" class="btn-primary" onclick="toggleLiveMode()">● Live</button>
       <input id="rp-slider" type="range" min="1" max="100" value="100" style="flex:1;min-width:120px" oninput="scrubReplay(this.value)">
-      <span id="rp-date" class="mut" style="font-size:11px;min-width:85px;text-align:right"></span>
+      <span id="rp-date" class="mut" style="font-size:11px;min-width:95px;text-align:right"></span>
     </div>
 
     <!-- Trendline & Zone Drawing Toolbar -->
@@ -332,13 +337,15 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
 </div>
 
 <div class="foot">
-  Zones &amp; pivots inferred from OHLCV / 5m candles — not real institutional orders. |
+  Zones &amp; pivots inferred from OHLCV / intraday candles — not real institutional orders. |
   <a href="https://dudla-2.myshopify.com" target="_blank">Vara Store</a>
 </div>
 
 <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
 <script>
-let DATA=null, HIST=null, ACTIVE_TAB="home", ACTIVE_SYM=null, ACTIVE_TF="5", WL_TAB="ALL", SEL_SEC="ALL", SEL_CAP="ALL", BMODE="G", CMODE="G", LIMIT=50, TIMER=null;
+let DATA=null, HIST=null, HIST_INDEX=null, STOCK_CACHE={};
+let ACTIVE_TAB="home", ACTIVE_SYM=null, ACTIVE_TF="5", LIVE_MODE=true;
+let WL_TAB="ALL", SEL_SEC="ALL", SEL_CAP="ALL", BMODE="G", CMODE="G", LIMIT=50, TIMER=null;
 let RP_IDX=0, RP_TIMER=null, PENDING_HIST_TF=null;
 let DRAW_TOOL="none", DRAW_PENDING=null;
 let DRAWS=JSON.parse(localStorage.getItem("vara_draws")||"{}");
@@ -353,9 +360,10 @@ const BUCKETS=[
   {label:"> 10%", test:a=>a>10},
 ];
 const TFS=[
-  ["1","1m"],["5","5m"],["15","15m"],["60","1h"],["240","4h"],
-  ["D","1D"],["W","1W"],["M","1M"],["3M","3M"],["12M","1Y"]
+  ["1","1m"],["3","3m"],["5","5m"],["15","15m"],["30","30m"],
+  ["60","1h"],["240","4h"],["D","1D"],["W","1W"],["M","1M"],["3M","3M"],["12M","1Y"]
 ];
+const TF_FALLBACK_ORDER=["1m","3m","5m","15m","30m","1h","4h","1d","1w"];
 
 function fmt(n){return Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}
 function curSym(r){
@@ -400,8 +408,8 @@ function setTF(tf){
   renderTFBar();
   if(ACTIVE_SYM) drawChart(ACTIVE_SYM);
 }
-function jumpLongTF(weeks){
-  PENDING_HIST_TF=String(weeks);
+function jumpLongTF(tfVal){
+  PENDING_HIST_TF=tfVal;
   if(document.getElementById("chart-stage").classList.contains("fullscreen")){
     toggleFullScreen(false);
   }
@@ -411,8 +419,8 @@ function renderTFBar(){
   document.getElementById("tf-bar").innerHTML=
     `<span class="mut" style="font-size:10px;margin-right:4px">TF:</span>`+
     TFS.map(([k,l])=>`<button class="tf-btn ${ACTIVE_TF===k?'active':''}" onclick="setTF('${k}')">${l}</button>`).join('')+
-    `<button class="tf-btn tf-btn-long" onclick="jumpLongTF(520)" title="Open 10-Year Weekly Candlesticks">10Y ↗</button>`+
-    `<button class="tf-btn tf-btn-long" onclick="jumpLongTF(9999)" title="Open 20-Year Weekly Candlesticks">20Y ↗</button>`;
+    `<button class="tf-btn tf-btn-long" onclick="jumpLongTF('1d')" title="Open Daily Replay">1D ↗</button>`+
+    `<button class="tf-btn tf-btn-long" onclick="jumpLongTF('1w')" title="Open 20Y Weekly Replay">20Y ↗</button>`;
 }
 
 function showTab(id){
@@ -687,22 +695,24 @@ function onChartClick(evt){
   }
 }
 
-/* 20Y CANDLESTICKS + BAR REPLAY */
+/* REPLAY (1m/3m/5m/15m/30m/1H/4H/1D/1W) + LIVE MODE */
 function stopReplay(){
   if(RP_TIMER){clearInterval(RP_TIMER);RP_TIMER=null;}
   const btn=document.getElementById("rp-play");
   if(btn) btn.textContent="▶ Play";
 }
 function startReplay(){
-  const obj=getHistObj();
-  if(!obj) return;
-  if(RP_IDX>=obj.bars.length) RP_IDX=1;
+  const res=getHistSeries();
+  if(!res||!res.bars.length) return;
+  LIVE_MODE=false;
+  document.getElementById("rp-mode").textContent="⏸ Replay";
+  if(RP_IDX>=res.bars.length) RP_IDX=1;
   const speed=Number(document.getElementById("rp-speed").value||120);
   document.getElementById("rp-play").textContent="⏸ Pause";
   RP_TIMER=setInterval(()=>{
     RP_IDX++;
-    if(RP_IDX>=obj.bars.length){
-      RP_IDX=obj.bars.length;
+    if(RP_IDX>=res.bars.length){
+      RP_IDX=res.bars.length;
       renderHistory();
       stopReplay();
       return;
@@ -716,75 +726,167 @@ function toggleReplay(){
 }
 function stepReplay(){
   stopReplay();
-  const obj=getHistObj();
-  if(!obj) return;
-  if(RP_IDX<obj.bars.length) RP_IDX++;
+  LIVE_MODE=false;
+  document.getElementById("rp-mode").textContent="⏸ Replay";
+  const res=getHistSeries();
+  if(!res||!res.bars.length) return;
+  if(RP_IDX<res.bars.length) RP_IDX++;
   renderHistory();
 }
 function resetReplay(){
   stopReplay();
   DRAW_PENDING=null;
-  RP_IDX=2;
+  const res=getHistSeries();
+  RP_IDX=(res&&res.bars.length)?Math.min(20,res.bars.length):2;
   renderHistory();
 }
 function scrubReplay(val){
   stopReplay();
+  LIVE_MODE=false;
+  document.getElementById("rp-mode").textContent="⏸ Replay";
   RP_IDX=Number(val);
   renderHistory();
 }
-function getHistObj(){
-  if(!HIST) return null;
-  const name=document.getElementById("h_sym").value;
-  const obj=(HIST.symbols||{})[name];
-  return (obj&&obj.bars&&obj.bars.length)?obj:null;
+function toggleLiveMode(){
+  LIVE_MODE=!LIVE_MODE;
+  const btn=document.getElementById("rp-mode");
+  btn.textContent=LIVE_MODE?"● Live":"⏸ Replay";
+  if(LIVE_MODE){
+    stopReplay();
+    const res=getHistSeries();
+    if(res&&res.bars.length) RP_IDX=res.bars.length;
+  }
+  renderHistory();
+}
+function resample4h(bars1h){
+  const out=[];
+  for(let i=0;i<bars1h.length;i+=4){
+    const g=bars1h.slice(i,i+4);
+    if(!g.length) continue;
+    out.push({
+      d:g[0].d,
+      o:g[0].o,
+      h:Math.max(...g.map(b=>b.h)),
+      l:Math.min(...g.map(b=>b.l)),
+      c:g[g.length-1].c,
+      v:g.reduce((a,b)=>a+(b.v||0),0)
+    });
+  }
+  return out;
+}
+function getHistSeries(){
+  const name=curDrawSym();
+  const tf=(document.getElementById("rp-tf")||{}).value||"1w";
+  const s=STOCK_CACHE[name];
+  if(s){
+    const pick=(k)=>k==="4h"?resample4h(s["1h"]||[]):(s[k]||[]);
+    let bars=pick(tf);
+    let usedTf=tf;
+    if(!bars.length){
+      const idx=TF_FALLBACK_ORDER.indexOf(tf);
+      const candidates=[...TF_FALLBACK_ORDER.slice(idx+1),...TF_FALLBACK_ORDER.slice(0,idx).reverse()];
+      for(const cand of candidates){
+        const alt=pick(cand);
+        if(alt && alt.length){bars=alt;usedTf=cand;break;}
+      }
+    }
+    if(bars.length) return {bars,usedTf,fallback:usedTf!==tf};
+  }
+  const obj=(HIST&&HIST.symbols||{})[name];
+  if(obj&&obj.bars&&obj.bars.length) return {bars:obj.bars,usedTf:"1w",fallback:tf!=="1w"};
+  return null;
+}
+function switchReplayTF(){
+  stopReplay();
+  const res=getHistSeries();
+  RP_IDX=(res&&res.bars.length)?(LIVE_MODE?res.bars.length:Math.min(20,res.bars.length)):0;
+  renderHistory();
+}
+function onHistorySymChange(){
+  stopReplay();
+  DRAW_PENDING=null;
+  const name=curDrawSym();
+  if(HIST_INDEX && HIST_INDEX.files && HIST_INDEX.files[name]){
+    loadStockFile(name);
+  } else {
+    switchReplayTF();
+  }
+}
+function loadStockFile(name){
+  if(!HIST_INDEX || !HIST_INDEX.files || !HIST_INDEX.files[name]){switchReplayTF();return;}
+  if(STOCK_CACHE[name]){switchReplayTF();return;}
+  document.getElementById("h_chart").innerHTML=`<div class="mut">Loading ${name} candles…</div>`;
+  fetch(HIST_INDEX.files[name]+"?t="+Date.now(),{cache:"no-store"})
+    .then(r=>r.ok?r.json():Promise.reject())
+    .then(d=>{STOCK_CACHE[name]=d;switchReplayTF();})
+    .catch(()=>switchReplayTF());
 }
 function applyHistorySelection(){
-  if(!HIST) return;
   const sel=document.getElementById("h_sym");
-  if(ACTIVE_SYM && (HIST.symbols||{})[ACTIVE_SYM]){
+  if(ACTIVE_SYM && [...sel.options].some(o=>o.value===ACTIVE_SYM)){
     sel.value=ACTIVE_SYM;
   }
   if(PENDING_HIST_TF){
-    document.getElementById("rp-tf").value=PENDING_HIST_TF;
+    const tfSel=document.getElementById("rp-tf");
+    if([...tfSel.options].some(o=>o.value===PENDING_HIST_TF)) tfSel.value=PENDING_HIST_TF;
     PENDING_HIST_TF=null;
   }
-  const obj=getHistObj();
-  RP_IDX=obj?obj.bars.length:0;
-  renderHistory();
+  if(HIST_INDEX && HIST_INDEX.files && HIST_INDEX.files[sel.value]){
+    loadStockFile(sel.value);
+  } else {
+    switchReplayTF();
+  }
 }
 function loadHistory(){
-  if(HIST){applyHistorySelection();return;}
-  document.getElementById("h_chart").innerHTML=`<div class="mut">Loading history_20y.json…</div>`;
-  fetch("history_20y.json?t="+Date.now(),{cache:"no-store"}).then(r=>{
-    if(!r.ok) throw new Error("Run Actions → Fetch 20Y History first");
-    return r.json();
-  }).then(d=>{
-    HIST=d;
-    const names=Object.keys(d.symbols||{});
-    document.getElementById("h_sym").innerHTML=names.map(n=>`<option value="${n}">${n}</option>`).join('');
+  const sel=document.getElementById("h_sym");
+  const populateNames=(names)=>{
+    const prev=sel.value;
+    const merged=[...new Set([...names,...Object.keys((HIST&&HIST.symbols)||{})])].sort();
+    if(merged.length){
+      sel.innerHTML=merged.map(n=>`<option value="${n}">${n}</option>`).join('');
+      if(prev && merged.includes(prev)) sel.value=prev;
+    }
+  };
+  if(HIST_INDEX || HIST){
+    populateNames(Object.keys((HIST_INDEX&&HIST_INDEX.files)||{}));
     applyHistorySelection();
-  }).catch(e=>{
-    document.getElementById("h_stats").innerHTML="";
-    document.getElementById("h_chart").innerHTML=`<div class="r">${e.message}</div>`;
+    return;
+  }
+  document.getElementById("h_chart").innerHTML=`<div class="mut">Loading replay index…</div>`;
+  Promise.allSettled([
+    fetch("history/index.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null),
+    fetch("history_20y.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null)
+  ]).then(([idxRes,y20Res])=>{
+    if(idxRes.status==="fulfilled" && idxRes.value) HIST_INDEX=idxRes.value;
+    if(y20Res.status==="fulfilled" && y20Res.value) HIST=y20Res.value;
+    const names=Object.keys((HIST_INDEX&&HIST_INDEX.files)||{});
+    populateNames(names);
+    if(!sel.options.length){
+      document.getElementById("h_stats").innerHTML="";
+      document.getElementById("h_chart").innerHTML=`<div class="r">Run Actions → Fetch All Stocks Replay or Fetch 20Y History first.</div>`;
+      return;
+    }
+    applyHistorySelection();
   });
 }
 function renderHistory(){
-  const obj=getHistObj();
-  if(!obj) return;
   const name=curDrawSym();
   const tvRow=(DATA&&DATA.rows||[]).find(x=>x.name===name)||{name,sector:"NSE"};
   document.getElementById("h_tv_replay").href=tvUrl(tvRow);
 
-  const allBars=obj.bars;
-  if(!RP_IDX||RP_IDX>allBars.length) RP_IDX=allBars.length;
+  const res=getHistSeries();
+  if(!res||!res.bars.length){
+    document.getElementById("h_stats").innerHTML="";
+    document.getElementById("h_chart").innerHTML=`<div class="mut">No candles available for ${name} yet.</div>`;
+    return;
+  }
+  const allBars=res.bars;
+  if(LIVE_MODE || !RP_IDX || RP_IDX>allBars.length) RP_IDX=allBars.length;
   const slider=document.getElementById("rp-slider");
   slider.max=allBars.length;
   slider.value=RP_IDX;
 
-  const tfLimit=Number((document.getElementById("rp-tf")||{}).value||104);
-  const fullSlice=allBars.slice(0,Math.max(RP_IDX,2));
-  const bars=fullSlice.slice(-tfLimit);
-
+  const bars=allBars.slice(0,Math.max(RP_IDX,2));
   const cur=bars[bars.length-1];
   const first=bars[0].c, last=cur.c;
   const hi=Math.max(...bars.map(b=>b.h)), lo=Math.min(...bars.map(b=>b.l));
@@ -792,7 +894,7 @@ function renderHistory(){
 
   document.getElementById("rp-date").textContent=cur.d;
   document.getElementById("h_stats").innerHTML=`
-    <div class="card"><div class="stat-lbl">Range</div><div class="stat-val" style="font-size:11px">${bars[0].d} → ${cur.d}</div></div>
+    <div class="card"><div class="stat-lbl">Range (${res.usedTf.toUpperCase()})</div><div class="stat-val" style="font-size:11px">${bars[0].d} → ${cur.d}</div></div>
     <div class="card"><div class="stat-lbl">Current Close</div><div class="stat-val ${last>=cur.o?'g':'r'}" style="font-size:12px">${fmt(last)}</div></div>
     <div class="card"><div class="stat-lbl">High / Low</div><div class="stat-val" style="font-size:11px">${fmt(hi)} / ${fmt(lo)}</div></div>
     <div class="card"><div class="stat-lbl">Return</div><div class="stat-val ${ret>=0?'g':'r'}">${ret>=0?'+':''}${ret}%</div></div>`;
@@ -826,9 +928,10 @@ function renderHistory(){
     return "";
   }).join("");
 
+  const fbNote=res.fallback?` · Fallback: ${res.usedTf.toUpperCase()}`:"";
   document.getElementById("h_chart").innerHTML=
     `<svg viewBox="0 0 ${W} ${H}" onclick="onChartClick(event)" style="width:100%;height:300px;display:block;background:#131722;border-radius:4px;cursor:${DRAW_TOOL==='none'?'default':'crosshair'}">${candles}${userDraws}</svg>`+
-    `<div class="mut" style="font-size:11px;margin-top:6px">Bar ${RP_IDX} / ${allBars.length} · Showing ${bars.length} candles · O:${fmt(cur.o)} H:${fmt(cur.h)} L:${fmt(cur.l)} C:${fmt(cur.c)} · Drawings: ${(DRAWS[name]||[]).length}</div>`;
+    `<div class="mut" style="font-size:11px;margin-top:6px">${LIVE_MODE?"LIVE":"REPLAY"} · Bar ${RP_IDX} / ${allBars.length} · TF: ${res.usedTf.toUpperCase()}${fbNote} · O:${fmt(cur.o)} H:${fmt(cur.h)} L:${fmt(cur.l)} C:${fmt(cur.c)} · Drawings: ${(DRAWS[name]||[]).length}</div>`;
 }
 
 function calcRR(){
