@@ -36,8 +36,9 @@ a{color:#2962ff;text-decoration:none}
 .badge-fvg{background:rgba(41,98,255,.22);color:#60a5fa}
 .badge-bos{background:rgba(168,85,247,.22);color:#c084fc}
 .tf-bar{display:flex;align-items:center;gap:4px;padding:5px 10px;background:#181b25;border-bottom:1px solid #2a2e39;overflow-x:auto}
-.tf-btn{background:#131722;color:#d1d4dc;border:1px solid #2a2e39;border-radius:3px;padding:3px 7px;font-size:11px;cursor:pointer}
+.tf-btn{background:#131722;color:#d1d4dc;border:1px solid #2a2e39;border-radius:3px;padding:3px 7px;font-size:11px;cursor:pointer;white-space:nowrap}
 .tf-btn.active{background:#2962ff;border-color:#2962ff;color:#fff}
+.tf-btn-long{border-color:#26a69a;color:#26a69a}
 .chart-wrap{width:100%;height:500px;background:#131722;position:relative}
 @media(max-width:900px){.chart-wrap{height:400px}}
 
@@ -203,7 +204,7 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
 <div id="tab-crypto" class="panel hidden">
   <div class="search-row" style="margin-bottom:10px;flex-wrap:wrap">
     <button id="cmode-G" class="btn-primary" onclick="setCryptoMode('G')">🟢 Crypto Gainers</button>
-    <button id="cmode-L" onclick="setCryptoMode('L')">🔴 Crypto Losers</button>
+    <button id="cmode-L" class="btn-primary" style="background:#131722;border-color:#2a2e39" onclick="setCryptoMode('L')">🔴 Crypto Losers</button>
     <button id="cmode-B" onclick="setCryptoMode('B')">Both</button>
     <select id="csort" onchange="renderCrypto()">
       <option value="pct_desc">Sort: % Move (High → Low)</option>
@@ -300,7 +301,7 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
 <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
 <script>
 let DATA=null, HIST=null, ACTIVE_TAB="terminal", ACTIVE_SYM=null, ACTIVE_TF="5", WL_TAB="ALL", SEL_SEC="ALL", SEL_CAP="ALL", BMODE="G", CMODE="G", LIMIT=50, TIMER=null;
-let RP_IDX=0, RP_TIMER=null;
+let RP_IDX=0, RP_TIMER=null, PENDING_HIST_TF=null;
 let PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]");
 let TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
 
@@ -311,7 +312,10 @@ const BUCKETS=[
   {label:"8% – 10%", test:a=>a>=8 && a<=10},
   {label:"> 10%", test:a=>a>10},
 ];
-const TFS=[["1","1m"],["5","5m"],["15","15m"],["60","1h"],["240","4h"],["D","1D"],["W","1W"]];
+const TFS=[
+  ["1","1m"],["5","5m"],["15","15m"],["60","1h"],["240","4h"],
+  ["D","1D"],["W","1W"],["M","1M"],["3M","3M"],["12M","1Y"]
+];
 
 function fmt(n){return Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}
 function curSym(r){
@@ -356,10 +360,19 @@ function setTF(tf){
   renderTFBar();
   if(ACTIVE_SYM) drawChart(ACTIVE_SYM);
 }
+function jumpLongTF(weeks){
+  PENDING_HIST_TF=String(weeks);
+  if(document.getElementById("chart-stage").classList.contains("fullscreen")){
+    toggleFullScreen(false);
+  }
+  showTab("history");
+}
 function renderTFBar(){
   document.getElementById("tf-bar").innerHTML=
     `<span class="mut" style="font-size:10px;margin-right:4px">TF:</span>`+
-    TFS.map(([k,l])=>`<button class="tf-btn ${ACTIVE_TF===k?'active':''}" onclick="setTF('${k}')">${l}</button>`).join('');
+    TFS.map(([k,l])=>`<button class="tf-btn ${ACTIVE_TF===k?'active':''}" onclick="setTF('${k}')">${l}</button>`).join('')+
+    `<button class="tf-btn tf-btn-long" onclick="jumpLongTF(520)" title="Open 10-Year Weekly Candlesticks">10Y ↗</button>`+
+    `<button class="tf-btn tf-btn-long" onclick="jumpLongTF(9999)" title="Open 20-Year Weekly Candlesticks">20Y ↗</button>`;
 }
 
 function showTab(id){
@@ -604,8 +617,22 @@ function getHistObj(){
   const obj=(HIST.symbols||{})[name];
   return (obj&&obj.bars&&obj.bars.length)?obj:null;
 }
+function applyHistorySelection(){
+  if(!HIST) return;
+  const sel=document.getElementById("h_sym");
+  if(ACTIVE_SYM && (HIST.symbols||{})[ACTIVE_SYM]){
+    sel.value=ACTIVE_SYM;
+  }
+  if(PENDING_HIST_TF){
+    document.getElementById("rp-tf").value=PENDING_HIST_TF;
+    PENDING_HIST_TF=null;
+  }
+  const obj=getHistObj();
+  RP_IDX=obj?obj.bars.length:0;
+  renderHistory();
+}
 function loadHistory(){
-  if(HIST){renderHistory();return;}
+  if(HIST){applyHistorySelection();return;}
   document.getElementById("h_chart").innerHTML=`<div class="mut">Loading history_20y.json…</div>`;
   fetch("history_20y.json?t="+Date.now(),{cache:"no-store"}).then(r=>{
     if(!r.ok) throw new Error("Run Actions → Fetch 20Y History first");
@@ -614,9 +641,7 @@ function loadHistory(){
     HIST=d;
     const names=Object.keys(d.symbols||{});
     document.getElementById("h_sym").innerHTML=names.map(n=>`<option value="${n}">${n}</option>`).join('');
-    const first=getHistObj();
-    RP_IDX=first?first.bars.length:0;
-    renderHistory();
+    applyHistorySelection();
   }).catch(e=>{
     document.getElementById("h_stats").innerHTML="";
     document.getElementById("h_chart").innerHTML=`<div class="r">${e.message}</div>`;
