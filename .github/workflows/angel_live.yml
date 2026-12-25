@@ -3,7 +3,7 @@ name: Angel One Live Market Pulse
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/15 4-9 * * 1-5"   # 9:30 AM - 3:15 PM IST (Mon-Fri)
+    - cron: "*/5 3-9 * * 1-5"    # Every 5 min, ~9:15 AM - 3:25 PM IST (Mon-Fri)
     - cron: "5 10 * * 1-5"       # 3:35 PM IST End-of-Day Summary
 
 permissions:
