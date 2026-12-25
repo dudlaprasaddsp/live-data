@@ -51,9 +51,35 @@ FALLBACK_TICKERS = {
     "TITAN": ("TITAN.NS", "CONSUMER"),
 }
 
+GLOBAL_AND_CRYPTO_TICKERS = {
+    # Global Indices
+    "S&P 500": ("^GSPC", "GLOBAL"),
+    "NASDAQ": ("^IXIC", "GLOBAL"),
+    "Dow Jones": ("^DJI", "GLOBAL"),
+    "Nikkei 225": ("^N225", "GLOBAL"),
+    "Hang Seng": ("^HSI", "GLOBAL"),
+    "FTSE 100": ("^FTSE", "GLOBAL"),
+    # Commodities & Forex
+    "Gold": ("GC=F", "COMMODITY"),
+    "Crude Oil": ("CL=F", "COMMODITY"),
+    "USD/INR": ("USDINR=X", "FOREX"),
+    # Top Crypto (24/7 Live)
+    "BTC": ("BTC-USD", "CRYPTO"),
+    "ETH": ("ETH-USD", "CRYPTO"),
+    "BNB": ("BNB-USD", "CRYPTO"),
+    "SOL": ("SOL-USD", "CRYPTO"),
+    "XRP": ("XRP-USD", "CRYPTO"),
+    "ADA": ("ADA-USD", "CRYPTO"),
+    "DOGE": ("DOGE-USD", "CRYPTO"),
+    "TRX": ("TRX-USD", "CRYPTO"),
+    "AVAX": ("AVAX-USD", "CRYPTO"),
+    "LINK": ("LINK-USD", "CRYPTO"),
+    "SUI": ("SUI-USD", "CRYPTO"),
+}
+
 
 def load_all_nse_bse_tickers():
-    """Auto-loads all NSE equities from EQUITY_L.csv, plus optional local bse_list.csv (.BO)."""
+    """Auto-loads all NSE equities from EQUITY_L.csv, optional bse_list.csv (.BO), plus Global & Crypto."""
     tickers = {
         "Nifty 50": ("^NSEI", "INDEX"),
         "Nifty Bank": ("^NSEBANK", "INDEX"),
@@ -101,7 +127,10 @@ def load_all_nse_bse_tickers():
     # 3. Fallback if NSE CSV fails
     if len(tickers) <= 2:
         print(f"Using built-in fallback list ({len(FALLBACK_TICKERS) - 2} stocks).")
-        return FALLBACK_TICKERS
+        tickers = dict(FALLBACK_TICKERS)
+
+    # 4. Always include Global Indices, Commodities, Forex & Top Crypto
+    tickers.update(GLOBAL_AND_CRYPTO_TICKERS)
 
     return tickers
 
@@ -312,12 +341,12 @@ def calc_metrics(hist_d, hist_5m):
             reds = recent[recent["Close"] < recent["Open"]]
             if not reds.empty:
                 c = reds.iloc[-1]
-                ob_zone = f"₹{float(c['Low']):,.1f} – ₹{float(c['High']):,.1f}"
+                ob_zone = f"{float(c['Low']):,.1f} – {float(c['High']):,.1f}"
         else:
             greens = recent[recent["Close"] > recent["Open"]]
             if not greens.empty:
                 c = greens.iloc[-1]
-                ob_zone = f"₹{float(c['Low']):,.1f} – ₹{float(c['High']):,.1f}"
+                ob_zone = f"{float(c['Low']):,.1f} – {float(c['High']):,.1f}"
 
     return {
         "ltp": round(ltp, 2),
@@ -385,7 +414,7 @@ def fetch_all():
         except Exception as e:
             print(f"Batch download error ({i}-{i + chunk_size}): {e}")
 
-    # Score all downloaded stocks on daily OHLCV
+    # Score all downloaded symbols on daily OHLCV
     for sym, hist_d in daily_map.items():
         name, sector = sym_to_meta[sym]
         try:
@@ -397,12 +426,12 @@ def fetch_all():
         except Exception:
             continue
 
-    # Enrich Top 40 movers with 5-minute OB / FVG / BOS / ORB / VWAP
-    stocks = [r for r in rows if r["sector"] != "INDEX"]
+    # Enrich Top 40 movers + key Crypto (BTC, ETH, SOL) with 5-minute OB / FVG / BOS / ORB / VWAP
+    stocks = [r for r in rows if r["sector"] not in ("INDEX",)]
     top_bull = sorted(stocks, key=lambda x: x["strength"], reverse=True)[:18]
     top_bear = sorted(stocks, key=lambda x: x["strength"])[:18]
     top_spikes = sorted(stocks, key=lambda x: x["vol_ratio"], reverse=True)[:10]
-    enrich_names = {r["name"] for r in (top_bull + top_bear + top_spikes)}
+    enrich_names = {r["name"] for r in (top_bull + top_bear + top_spikes)} | {"BTC", "ETH", "SOL"}
 
     print(f"Enriching {len(enrich_names)} top movers with 5m OB/FVG/BOS/ORB/VWAP...")
     for r in rows:
@@ -418,7 +447,7 @@ def fetch_all():
                 pass
         r.pop("_sym", None)
 
-    return rows, f"Yahoo Finance ({len(stocks)} NSE/BSE Stocks | 5m OB on Top Movers)"
+    return rows, f"Yahoo Finance ({len(stocks)} NSE/BSE, Global & Crypto | 5m OB on Top Movers)"
 
 
 def calc_sectors(stocks):
@@ -484,7 +513,7 @@ def main():
         print("Skipped Telegram post: Top 5 unchanged and no new volume spikes.")
         return
 
-    lines = [f"<b>LIVE PULSE: CONFLUENCE, ORB &amp; OB | {stamp}</b>"]
+    lines = [f"<b>LIVE PULSE: NSE, GLOBAL &amp; CRYPTO | {stamp}</b>"]
     lines.append(
         f"Breadth ({len(stocks)}): 🟢 {len(bullish)} Bull | 🔴 {len(bearish)} Bear | "
         f"🔥 HighConv: {len(high_conv)} | ⚡ Spikes: {len(spikes)}"
@@ -507,18 +536,19 @@ def main():
             tags += " [FVG]"
         if r["bos"]:
             tags += " [BOS]"
+        sym_cur = "$" if r.get("sector") in ("CRYPTO", "GLOBAL", "COMMODITY") else ("₹" if r.get("sector") != "FOREX" else "")
         return (
-            f"• <b>{r['name']}</b>: ₹{r['ltp']:,.2f} ({r['pct']:+.2f}%) | "
+            f"• <b>{r['name']}</b> [{r.get('sector','')}]: {sym_cur}{r['ltp']:,.2f} ({r['pct']:+.2f}%) | "
             f"Conf: <b>{r['conf']}</b> | ATR: {r['atr_pct']}%{tags}\n"
             f"  OB: {r['ob_zone']} | PP: {r['pp']} | S1: {r['s1']} | R1: {r['r1']}"
         )
 
     if bullish[:5]:
-        lines.append("<b>🟢 Top Bullish</b>")
+        lines.append("<b>🟢 Top Bullish Flow</b>")
         lines.extend(fmt_line(r) for r in bullish[:5])
 
     if bearish[:5]:
-        lines.append("\n<b>🔴 Top Bearish</b>")
+        lines.append("\n<b>🔴 Top Bearish Flow</b>")
         lines.extend(fmt_line(r) for r in bearish[:5])
 
     lines.append(f"\n📊 Live Terminal: {DASHBOARD_URL}")
