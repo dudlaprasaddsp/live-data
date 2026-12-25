@@ -1,0 +1,5 @@
+fastapi
+uvicorn[standard]
+kiteconnect
+pandas
+numpy
