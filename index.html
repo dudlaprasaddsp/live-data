@@ -65,6 +65,7 @@ input,select,button{background:#131722;color:#d1d4dc;border:1px solid #2a2e39;bo
 input:focus,select:focus{outline:none;border-color:#2962ff}
 button{cursor:pointer}
 .btn-primary{background:#2962ff;border-color:#2962ff;color:#fff}
+.btn-tool.active{background:#f59e0b;border-color:#f59e0b;color:#111;font-weight:700}
 .pills{display:flex;gap:4px;flex-wrap:wrap}
 .pill{padding:3px 7px;font-size:11px;border-radius:3px;background:#131722;border:1px solid #2a2e39;color:#d1d4dc;cursor:pointer}
 .pill.active{background:#2962ff;border-color:#2962ff;color:#fff}
@@ -96,6 +97,7 @@ th,td{padding:7px 9px;text-align:left;border-bottom:1px solid #2a2e39;white-spac
 th{color:#787b86;font-size:10px;text-transform:uppercase}
 .hidden{display:none}
 .foot{text-align:center;color:#787b86;font-size:11px;padding:12px}
+.draw-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 12px;border-bottom:1px solid #2a2e39;background:#141824}
 </style>
 </head>
 <body>
@@ -108,10 +110,11 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
 
 <!-- MAIN NAVIGATION -->
 <div class="nav">
-  <button id="tbtn-terminal" class="active" onclick="showTab('terminal')">Chart &amp; Watchlist</button>
+  <button id="tbtn-home" class="active" onclick="showTab('home')">🏠 Home</button>
+  <button id="tbtn-terminal" onclick="showTab('terminal')">Chart &amp; Watchlist</button>
   <button id="tbtn-buckets" onclick="showTab('buckets')">% Buckets</button>
   <button id="tbtn-crypto" onclick="showTab('crypto')">Crypto %</button>
-  <button id="tbtn-history" onclick="showTab('history')">20Y Candles</button>
+  <button id="tbtn-history" onclick="showTab('history')">🕯️ Replay &amp; Draw</button>
   <button id="tbtn-calc" onclick="showTab('calc')">R:R Calc</button>
   <button id="tbtn-journal" onclick="showTab('journal')">Journal</button>
   <button onclick="exportScannerCSV()">⬇ CSV</button>
@@ -122,8 +125,25 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
   </div>
 </div>
 
+<!-- TAB 0: DIVIDED HOME OVERVIEW -->
+<div id="tab-home" class="panel">
+  <div class="grid" id="home-kpis"></div>
+  <div class="bgrid" id="home-flow"></div>
+  <div class="box">
+    <h2><span>⚡ Quick Jump</span></h2>
+    <div class="grid" style="padding:10px;margin:0">
+      <button class="btn-primary" onclick="showTab('terminal')">📈 Live Chart &amp; Watchlist</button>
+      <button onclick="showTab('buckets')">📊 Stock % Buckets</button>
+      <button onclick="showTab('crypto')">🪙 Crypto %</button>
+      <button onclick="showTab('history')">🕯️ Draw / Replay (1m–20Y)</button>
+      <button onclick="showTab('calc')">🧮 R:R Calculator</button>
+      <button onclick="showTab('journal')">📓 Trade Journal</button>
+    </div>
+  </div>
+</div>
+
 <!-- TAB 1: TRADINGVIEW SPLIT TERMINAL -->
-<div id="tab-terminal" class="workspace">
+<div id="tab-terminal" class="workspace hidden">
   <!-- LEFT: LIVE CHART STAGE -->
   <div class="chart-stage" id="chart-stage">
     <div class="chart-head">
@@ -218,13 +238,18 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
   <div id="crypto-app"></div>
 </div>
 
-<!-- TAB 4: 20Y CANDLES & BAR REPLAY -->
+<!-- TAB 4: REPLAY (1m/5m/20Y) + TRENDLINES & ZONES -->
 <div id="tab-history" class="panel hidden">
   <div class="box">
     <h2>
-      <span>🕯️ 20-Year Weekly Candlesticks &amp; Bar Replay</span>
-      <select id="h_sym" onchange="resetReplay()"></select>
+      <span>🕯️ Candlestick Replay &amp; Drawing Tools</span>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <select id="h_sym" onchange="resetReplay()"></select>
+        <a id="h_tv_replay" href="https://www.tradingview.com" target="_blank"><button class="btn-primary">TV 1m/5m Replay ↗</button></a>
+      </div>
     </h2>
+
+    <!-- Replay Controls -->
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid #2a2e39;background:#181b25">
       <button onclick="resetReplay()">⏮ Reset</button>
       <button id="rp-play" class="btn-primary" onclick="toggleReplay()">▶ Play</button>
@@ -245,6 +270,19 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
       <input id="rp-slider" type="range" min="1" max="100" value="100" style="flex:1;min-width:120px" oninput="scrubReplay(this.value)">
       <span id="rp-date" class="mut" style="font-size:11px;min-width:85px;text-align:right"></span>
     </div>
+
+    <!-- Trendline & Zone Drawing Toolbar -->
+    <div class="draw-bar">
+      <span class="mut" style="font-size:11px;font-weight:700">DRAW:</span>
+      <button class="btn-tool active" id="dt-none" onclick="setDrawTool('none')">🖱️ View</button>
+      <button class="btn-tool" id="dt-line" onclick="setDrawTool('line')">📐 Trendline</button>
+      <button class="btn-tool" id="dt-zone" onclick="setDrawTool('zone')">▭ Zone (OB/S&amp;R)</button>
+      <button class="btn-tool" id="dt-hline" onclick="setDrawTool('hline')">— H-Line</button>
+      <button onclick="undoDraw()">↩ Undo</button>
+      <button onclick="clearDraws()">🗑️ Clear</button>
+      <span id="draw-hint" class="y" style="font-size:11px;margin-left:auto">Tap View, or choose a tool to draw on chart</span>
+    </div>
+
     <div id="h_stats" class="grid" style="padding:10px;margin:0"></div>
     <div id="h_chart" style="padding:12px"></div>
   </div>
@@ -300,8 +338,10 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
 
 <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
 <script>
-let DATA=null, HIST=null, ACTIVE_TAB="terminal", ACTIVE_SYM=null, ACTIVE_TF="5", WL_TAB="ALL", SEL_SEC="ALL", SEL_CAP="ALL", BMODE="G", CMODE="G", LIMIT=50, TIMER=null;
+let DATA=null, HIST=null, ACTIVE_TAB="home", ACTIVE_SYM=null, ACTIVE_TF="5", WL_TAB="ALL", SEL_SEC="ALL", SEL_CAP="ALL", BMODE="G", CMODE="G", LIMIT=50, TIMER=null;
 let RP_IDX=0, RP_TIMER=null, PENDING_HIST_TF=null;
+let DRAW_TOOL="none", DRAW_PENDING=null;
+let DRAWS=JSON.parse(localStorage.getItem("vara_draws")||"{}");
 let PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]");
 let TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
 
@@ -378,15 +418,47 @@ function renderTFBar(){
 function showTab(id){
   ACTIVE_TAB=id;
   if(id!=="history") stopReplay();
-  ["terminal","buckets","crypto","history","calc","journal"].forEach(t=>{
+  ["home","terminal","buckets","crypto","history","calc","journal"].forEach(t=>{
     document.getElementById("tab-"+t).classList.toggle("hidden",t!==id);
     document.getElementById("tbtn-"+t).classList.toggle("active",t===id);
   });
-  if(id==="buckets") renderBuckets();
+  if(id==="home") renderHome();
+  else if(id==="buckets") renderBuckets();
   else if(id==="crypto") renderCrypto();
   else if(id==="history") loadHistory();
   else if(id==="calc") calcRR();
   else if(id==="journal") renderJournal();
+}
+
+function renderHome(){
+  if(!DATA) return;
+  const rows=(DATA.rows||[]).filter(r=>r.sector!=="INDEX");
+  const bull=rows.filter(r=>r.strength>0).length;
+  const bear=rows.filter(r=>r.strength<0).length;
+  const hc=rows.filter(r=>(r.conf||0)>=75).length;
+  const spk=rows.filter(r=>r.spike).length;
+
+  document.getElementById("home-kpis").innerHTML=`
+    <div class="card"><div class="stat-lbl">Tracked Assets</div><div class="stat-val">${rows.length}</div></div>
+    <div class="card"><div class="stat-lbl">Bullish</div><div class="stat-val g">${bull}</div></div>
+    <div class="card"><div class="stat-lbl">Bearish</div><div class="stat-val r">${bear}</div></div>
+    <div class="card"><div class="stat-lbl">High Conv (≥75)</div><div class="stat-val y">${hc}</div></div>
+    <div class="card"><div class="stat-lbl">Vol Spikes ⚡</div><div class="stat-val b">${spk}</div></div>`;
+
+  const topBuy=[...rows].filter(r=>r.strength>0)
+    .sort((a,b)=>((b.strength||0)*(b.vol_ratio||1))-((a.strength||0)*(a.vol_ratio||1))).slice(0,5);
+  const topSell=[...rows].filter(r=>r.strength<0)
+    .sort((a,b)=>((a.strength||0)*(a.vol_ratio||1))-((b.strength||0)*(b.vol_ratio||1))).slice(0,5);
+
+  const rowHTML=(list,side)=>list.map(r=>`
+    <div class="bitem" onclick="selectSymbol('${r.name}')">
+      <div><b>${r.name}</b> <span class="badge">${r.sector||'NSE'}</span>${r.spike?' <span class="y">⚡</span>':''}</div>
+      <div class="${side==='B'?'g':'r'}"><b>${curSym(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div>
+    </div>`).join('')||`<div class="mut" style="padding:10px">No data</div>`;
+
+  document.getElementById("home-flow").innerHTML=`
+    <div class="box" style="margin:0"><h2><span class="g">🟢 Top 5 Buying Flow</span></h2>${rowHTML(topBuy,'B')}</div>
+    <div class="box" style="margin:0"><h2><span class="r">🔴 Top 5 Selling Flow</span></h2>${rowHTML(topSell,'S')}</div>`;
 }
 
 function drawChart(name){
@@ -567,6 +639,54 @@ function renderCrypto(){
   document.getElementById("crypto-app").innerHTML=buildBucketHTML((DATA.rows||[]).filter(r=>r.sector==="CRYPTO"),CMODE,true,(document.getElementById("csort")||{}).value||"pct_desc");
 }
 
+/* DRAWING TOOLS (TRENDLINES / ZONES / H-LINES) */
+function setDrawTool(t){
+  DRAW_TOOL=t; DRAW_PENDING=null;
+  ["none","line","zone","hline"].forEach(x=>document.getElementById("dt-"+x).classList.toggle("active",x===t));
+  const hints={
+    none:"Tap View, or choose a tool to draw on chart",
+    line:"Trendline: Tap Point 1, then Point 2",
+    zone:"Zone (OB/S&R): Tap Top-Left, then Bottom-Right",
+    hline:"H-Line: Tap once anywhere to draw S/R level"
+  };
+  document.getElementById("draw-hint").textContent=hints[t];
+}
+function curDrawSym(){return document.getElementById("h_sym").value||"DEFAULT"}
+function saveDraws(){localStorage.setItem("vara_draws",JSON.stringify(DRAWS))}
+function undoDraw(){
+  const s=curDrawSym();
+  if(DRAWS[s]&&DRAWS[s].length){DRAWS[s].pop();saveDraws();renderHistory();}
+}
+function clearDraws(){
+  const s=curDrawSym();
+  if(confirm(`Clear all drawings on ${s}?`)){DRAWS[s]=[];saveDraws();renderHistory();}
+}
+function onChartClick(evt){
+  if(DRAW_TOOL==="none") return;
+  const svg=evt.currentTarget;
+  const rect=svg.getBoundingClientRect();
+  const x=((evt.clientX-rect.left)/rect.width)*800;
+  const y=((evt.clientY-rect.top)/rect.height)*280;
+  const s=curDrawSym();
+  if(!DRAWS[s]) DRAWS[s]=[];
+
+  if(DRAW_TOOL==="hline"){
+    DRAWS[s].push({type:"hline",y});
+    saveDraws(); renderHistory();
+    return;
+  }
+  if(!DRAW_PENDING){
+    DRAW_PENDING={x,y};
+    document.getElementById("draw-hint").textContent="Point 1 set — tap Point 2 to finish";
+  } else {
+    DRAWS[s].push({type:DRAW_TOOL,x1:DRAW_PENDING.x,y1:DRAW_PENDING.y,x2:x,y2:y});
+    DRAW_PENDING=null;
+    saveDraws();
+    document.getElementById("draw-hint").textContent="Saved! Tap again to draw another.";
+    renderHistory();
+  }
+}
+
 /* 20Y CANDLESTICKS + BAR REPLAY */
 function stopReplay(){
   if(RP_TIMER){clearInterval(RP_TIMER);RP_TIMER=null;}
@@ -603,6 +723,7 @@ function stepReplay(){
 }
 function resetReplay(){
   stopReplay();
+  DRAW_PENDING=null;
   RP_IDX=2;
   renderHistory();
 }
@@ -650,6 +771,10 @@ function loadHistory(){
 function renderHistory(){
   const obj=getHistObj();
   if(!obj) return;
+  const name=curDrawSym();
+  const tvRow=(DATA&&DATA.rows||[]).find(x=>x.name===name)||{name,sector:"NSE"};
+  document.getElementById("h_tv_replay").href=tvUrl(tvRow);
+
   const allBars=obj.bars;
   if(!RP_IDX||RP_IDX>allBars.length) RP_IDX=allBars.length;
   const slider=document.getElementById("rp-slider");
@@ -690,9 +815,20 @@ function renderHistory(){
            `<rect x="${x-bodyW/2}" y="${yTop}" width="${bodyW}" height="${bH}" fill="${col}"/>`;
   }).join("");
 
+  const userDraws=(DRAWS[name]||[]).map(d=>{
+    if(d.type==="line") return `<line x1="${d.x1}" y1="${d.y1}" x2="${d.x2}" y2="${d.y2}" stroke="#f59e0b" stroke-width="2"/>`;
+    if(d.type==="hline") return `<line x1="0" y1="${d.y}" x2="${W}" y2="${d.y}" stroke="#60a5fa" stroke-width="1.5" stroke-dasharray="5,4"/>`;
+    if(d.type==="zone"){
+      const rx=Math.min(d.x1,d.x2), ry=Math.min(d.y1,d.y2);
+      const rw=Math.abs(d.x2-d.x1), rh=Math.abs(d.y2-d.y1);
+      return `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="rgba(41,98,255,0.22)" stroke="#2962ff" stroke-width="1.2"/>`;
+    }
+    return "";
+  }).join("");
+
   document.getElementById("h_chart").innerHTML=
-    `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:300px;display:block;background:#131722;border-radius:4px">${candles}</svg>`+
-    `<div class="mut" style="font-size:11px;margin-top:6px">Bar ${RP_IDX} / ${allBars.length} · Showing ${bars.length} candles · O:${fmt(cur.o)} H:${fmt(cur.h)} L:${fmt(cur.l)} C:${fmt(cur.c)}</div>`;
+    `<svg viewBox="0 0 ${W} ${H}" onclick="onChartClick(event)" style="width:100%;height:300px;display:block;background:#131722;border-radius:4px;cursor:${DRAW_TOOL==='none'?'default':'crosshair'}">${candles}${userDraws}</svg>`+
+    `<div class="mut" style="font-size:11px;margin-top:6px">Bar ${RP_IDX} / ${allBars.length} · Showing ${bars.length} candles · O:${fmt(cur.o)} H:${fmt(cur.h)} L:${fmt(cur.l)} C:${fmt(cur.c)} · Drawings: ${(DRAWS[name]||[]).length}</div>`;
 }
 
 function calcRR(){
@@ -751,10 +887,12 @@ function load(){
     DATA=d;
     document.getElementById("meta").textContent=`${d.updated_at}`;
     renderTickerTape();
+    renderHome();
     if(!ACTIVE_SYM && (d.rows||[]).length){
       const first=(d.rows||[]).find(x=>x.name==="BTC")||(d.rows||[]).find(x=>x.sector==="CRYPTO")||d.rows[0];
-      selectSymbol(first.name);
-    } else if(ACTIVE_TAB==="terminal") { renderWL(); }
+      ACTIVE_SYM=first.name;
+    }
+    if(ACTIVE_TAB==="terminal") { renderWL(); }
     else if(ACTIVE_TAB==="buckets") { renderBuckets(); }
     else if(ACTIVE_TAB==="crypto") { renderCrypto(); }
   }).catch(e=>{
