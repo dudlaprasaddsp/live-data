@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Vara Live Market Pulse</title>
 <style>
-body{margin:0;padding:12px;background:#0b0f19;color:#e6ecf5;font-family:system-ui,sans-serif;max-width:1100px;margin:auto}
+body{margin:0;padding:12px;background:#0b0f19;color:#e6ecf5;font-family:system-ui,sans-serif;max-width:1160px;margin:auto}
 h1{font-size:1.2rem;margin:0 0 3px}
 .sub{color:#8b9bb4;font-size:.8rem;margin-bottom:10px}
 .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
@@ -16,22 +16,24 @@ h1{font-size:1.2rem;margin:0 0 3px}
 .lbl{font-size:.68rem;color:#8b9bb4;text-transform:uppercase}
 .val{font-size:1.05rem;font-weight:700;margin-top:2px}
 .g{color:#10b981}.r{color:#ef4444}.y{color:#f59e0b}.b{color:#60a5fa}
-.tag{display:inline-block;padding:1px 5px;border-radius:4px;font-size:.66rem;font-weight:700;margin-left:3px;background:#232d45;color:#e6ecf5}
+.tag{display:inline-block;padding:1px 5px;border-radius:4px;font-size:.65rem;font-weight:700;margin-left:3px;background:#232d45;color:#e6ecf5}
+.tag-hc{background:rgba(16,185,129,.24);color:#6ee7b7}
+.tag-orb{background:rgba(245,158,11,.24);color:#fcd34d}
 .tag-fvg{background:rgba(59,130,246,.22);color:#93c5fd}
-.tag-bos{background:rgba(245,158,11,.22);color:#fcd34d}
+.tag-bos{background:rgba(168,85,247,.22);color:#d8b4fe}
 .bar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#232d45;margin:0 0 12px}
 .bar-g{background:#10b981}.bar-r{background:#ef4444}
-.controls{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;align-items:center}
-input,select,button{background:#131a2a;color:#e6ecf5;border:1px solid #232d45;border-radius:8px;padding:7px 10px;font-size:.8rem}
+.controls{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:center}
+input,select,button{background:#131a2a;color:#e6ecf5;border:1px solid #232d45;border-radius:8px;padding:6px 10px;font-size:.78rem}
 button{cursor:pointer}
 button.active{background:#1d4ed8;border-color:#3b82f6}
 .box{background:#131a2a;border:1px solid #232d45;border-radius:10px;margin-bottom:14px;overflow-x:auto}
-.box h2{font-size:.88rem;margin:0;padding:10px 12px;border-bottom:1px solid #232d45;display:flex;justify-content:space-between;align-items:center}
-table{width:100%;border-collapse:collapse;font-size:.79rem}
-th,td{padding:8px 8px;text-align:left;border-bottom:1px solid #232d45;white-space:nowrap}
-th{color:#8b9bb4;font-size:.68rem;text-transform:uppercase}
+.box h2{font-size:.86rem;margin:0;padding:10px 12px;border-bottom:1px solid #232d45;display:flex;justify-content:space-between;align-items:center;gap:8px}
+table{width:100%;border-collapse:collapse;font-size:.78rem}
+th,td{padding:7px 8px;text-align:left;border-bottom:1px solid #232d45;white-space:nowrap}
+th{color:#8b9bb4;font-size:.66rem;text-transform:uppercase}
 a{color:#60a5fa;text-decoration:none}
-.star{cursor:pointer;font-size:.95rem;margin-right:4px;user-select:none}
+.star{cursor:pointer;font-size:.9rem;margin-right:3px;user-select:none}
 .form-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;padding:12px}
 .foot{text-align:center;font-size:.75rem;color:#8b9bb4;margin:16px 0 6px}
 .hidden{display:none}
@@ -42,9 +44,9 @@ a{color:#60a5fa;text-decoration:none}
 <div class="sub" id="meta">Loading data.json…</div>
 
 <div class="tabs">
-  <button class="tab active" onclick="showTab('scanner',this)">📊 Live Scanner</button>
-  <button class="tab" onclick="showTab('calc',this)">🧮 R:R Calculator</button>
-  <button class="tab" onclick="showTab('journal',this)">📓 Trading Journal</button>
+  <button class="tab active" id="tbtn-scanner" onclick="showTab('scanner')">📊 Live Scanner</button>
+  <button class="tab" id="tbtn-calc" onclick="showTab('calc')">🧮 R:R Calculator</button>
+  <button class="tab" id="tbtn-journal" onclick="showTab('journal')">📓 Trading Journal</button>
 </div>
 
 <!-- SCANNER TAB -->
@@ -53,13 +55,16 @@ a{color:#60a5fa;text-decoration:none}
   <div class="controls" id="controls" style="display:none">
     <input id="q" placeholder="Search stock…" oninput="render()">
     <select id="sort" onchange="render()">
+      <option value="conf">Sort: Confluence (0-100)</option>
       <option value="strength">Sort: Intraday Score</option>
       <option value="swing">Sort: Swing Score</option>
       <option value="pct">Sort: % Change</option>
-      <option value="rsi">Sort: RSI(14)</option>
+      <option value="atr_pct">Sort: ATR %</option>
       <option value="vol_ratio">Sort: Vol Ratio</option>
     </select>
-    <div id="secBtns" style="display:flex;flex-wrap:wrap;gap:5px"></div>
+    <button onclick="exportScannerCSV()">⬇ Scan CSV</button>
+    <div id="presetBtns" style="display:flex;flex-wrap:wrap;gap:5px;width:100%"></div>
+    <div id="secBtns" style="display:flex;flex-wrap:wrap;gap:5px;width:100%"></div>
   </div>
   <div id="app"></div>
 </div>
@@ -67,7 +72,7 @@ a{color:#60a5fa;text-decoration:none}
 <!-- CALCULATOR TAB -->
 <div id="tab-calc" class="hidden">
   <div class="box">
-    <h2>🧮 Position Size &amp; Risk-Reward Calculator</h2>
+    <h2><span id="c_title">🧮 Position Size &amp; Risk-Reward Calculator</span></h2>
     <div class="form-row">
       <input id="c_cap" type="number" placeholder="Capital (₹)" value="100000" oninput="calcRR()">
       <input id="c_risk" type="number" step="0.1" placeholder="Risk %" value="1" oninput="calcRR()">
@@ -95,6 +100,10 @@ a{color:#60a5fa;text-decoration:none}
   </div>
   <div class="grid" id="j_stats"></div>
   <div class="box">
+    <h2><span>📈 Equity Curve (Cumulative P&amp;L)</span><span id="j_best" style="font-size:.76rem;color:#8b9bb4"></span></h2>
+    <div id="j_chart" style="padding:12px"></div>
+  </div>
+  <div class="box">
     <h2><span>Trade History</span><button onclick="clearTrades()">Clear All</button></h2>
     <table>
       <thead><tr><th>Date</th><th>Stock</th><th>Side</th><th>Entry</th><th>Exit</th><th>Qty</th><th>P&amp;L</th><th>Tag</th><th></th></tr></thead>
@@ -104,23 +113,31 @@ a{color:#60a5fa;text-decoration:none}
 </div>
 
 <div class="foot">
-  Chart zones inferred from OHLCV &amp; 5m candles — not real institutional orders. |
+  Chart zones &amp; pivots inferred from OHLCV &amp; 5m candles — not real institutional orders. |
   <a href="https://dudla-2.myshopify.com" target="_blank">Vara Store</a>
 </div>
 
 <script>
-let DATA=null, SEL_SEC="ALL";
+let DATA=null, SEL_SEC="ALL", PRESET="ALL";
 let PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]");
 let TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
 
 function fmt(n){return Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}
 function tv(name){return `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(name)}`}
-function showTab(id,el){
-  ["scanner","calc","journal"].forEach(t=>document.getElementById("tab-"+t).classList.toggle("hidden",t!==id));
-  document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
-  el.classList.add("active");
+function showTab(id){
+  ["scanner","calc","journal"].forEach(t=>{
+    document.getElementById("tab-"+t).classList.toggle("hidden",t!==id);
+    document.getElementById("tbtn-"+t).classList.toggle("active",t===id);
+  });
   if(id==="calc")calcRR();
   if(id==="journal")renderJournal();
+}
+function planTrade(name,entry,s1,r1){
+  document.getElementById("c_title").textContent=`🧮 Trade Plan: ${name}`;
+  document.getElementById("c_entry").value=entry;
+  document.getElementById("c_sl").value=s1;
+  document.getElementById("c_tgt").value=r1;
+  showTab("calc");
 }
 function togglePin(name){
   PINS=PINS.includes(name)?PINS.filter(x=>x!==name):[...PINS,name];
@@ -128,27 +145,32 @@ function togglePin(name){
   render();
 }
 function trs(list){
-  if(!list.length)return '<tr><td colspan="10" style="color:#8b9bb4">No matching stocks</td></tr>';
+  if(!list.length)return '<tr><td colspan="12" style="color:#8b9bb4">No matching stocks</td></tr>';
   return list.map(r=>{
     const pinned=PINS.includes(r.name);
+    const hc=(r.conf||0)>=75?'<span class="tag tag-hc">HC</span>':'';
+    const orb=r.orb&&r.orb!=="—"?`<span class="tag tag-orb">${r.orb}</span>`:'';
     const fvg=r.fvg?'<span class="tag tag-fvg">FVG</span>':'';
     const bos=r.bos?'<span class="tag tag-bos">BOS</span>':'';
     const ema=r.ema_trend==="UP"?'<span class="g">↑</span>':(r.ema_trend==="DOWN"?'<span class="r">↓</span>':'');
     return `<tr>
-      <td><span class="star" onclick="togglePin('${r.name}')">${pinned?'⭐':'☆'}</span><a href="${tv(r.name)}" target="_blank"><b>${r.name}</b></a> ${ema}${r.spike?' <span class="y">⚡</span>':''}${fvg}${bos}</td>
+      <td><span class="star" onclick="togglePin('${r.name}')">${pinned?'⭐':'☆'}</span><a href="${tv(r.name)}" target="_blank"><b>${r.name}</b></a> ${ema}${r.spike?' <span class="y">⚡</span>':''}${hc}${orb}${fvg}${bos}</td>
       <td style="color:#8b9bb4">${r.sector||''}</td>
       <td>₹${fmt(r.ltp)}</td>
       <td class="${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</td>
-      <td class="${r.strength>=0?'g':'r'}"><b>${r.strength>=0?'+':''}${r.strength}</b></td>
-      <td class="${(r.swing||0)>=0?'g':'r'}">${(r.swing||0)>=0?'+':''}${r.swing??0}</td>
+      <td class="${(r.conf||0)>=75?'g':((r.conf||0)>=50?'y':'')}"><b>${r.conf??0}</b></td>
+      <td class="${r.strength>=0?'g':'r'}">${r.strength>=0?'+':''}${r.strength}</td>
+      <td>${r.atr_pct??'—'}%</td>
       <td>${r.rsi??'—'}</td>
-      <td>${r.vwap_side==='ABOVE'?'<span class="g">Above</span>':(r.vwap_side==='BELOW'?'<span class="r">Below</span>':'—')}</td>
+      <td>${r.vwap_side==='ABOVE'?'<span class="g">▲</span>':(r.vwap_side==='BELOW'?'<span class="r">▼</span>':'—')}</td>
       <td>${r.ob_zone||'—'}</td>
-      <td style="color:#8b9bb4">${r.s1??'—'} / ${r.r1??'—'} / ${r.r2??'—'}</td>
+      <td style="color:#8b9bb4">${r.s1??'—'} / ${r.pp??'—'} / ${r.r1??'—'}</td>
+      <td><button onclick="planTrade('${r.name}',${r.ltp},${r.s1||r.ltp},${r.r1||r.ltp})">Plan</button></td>
     </tr>`;
   }).join('');
 }
 function setSec(s){SEL_SEC=s;render()}
+function setPreset(p){PRESET=p;render()}
 function render(){
   if(!DATA)return;
   const rows=DATA.rows||[];
@@ -162,14 +184,47 @@ function render(){
   const totalBB=Math.max(bullAll+bearAll,1);
   const bPct=Math.round((bullAll/totalBB)*100), rPct=100-bPct;
 
+  // High Order Flow (Top 5 Buying & Selling right at the top)
+  const topBuy=[...stk].filter(r=>r.strength>0)
+    .sort((a,b)=>((b.strength||0)*(b.vol_ratio||1))-((a.strength||0)*(a.vol_ratio||1))).slice(0,5);
+  const topSell=[...stk].filter(r=>r.strength<0)
+    .sort((a,b)=>((a.strength||0)*(a.vol_ratio||1))-((b.strength||0)*(b.vol_ratio||1))).slice(0,5);
+
+  const flowRow=(list,side)=>list.length?list.map(r=>`
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-bottom:1px solid #232d45;font-size:.79rem;gap:6px">
+      <div>
+        <a href="${tv(r.name)}" target="_blank"><b>${r.name}</b></a>
+        <span class="tag">${r.sector||'NSE'}</span>
+        ${r.spike?'<span class="y">⚡</span>':''}
+        <div style="color:#8b9bb4;font-size:.69rem;margin-top:2px">OB: ${r.ob_zone||'—'} | Vol: ${r.vol_ratio||1}x</div>
+      </div>
+      <div style="text-align:right">
+        <div class="${side==='BUY'?'g':'r'}"><b>₹${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div>
+        <div style="color:#8b9bb4;font-size:.69rem">Score: ${r.strength>=0?'+':''}${r.strength} | Conf: ${r.conf??0}</div>
+      </div>
+    </div>`).join(''):`<div style="padding:10px;color:#8b9bb4;font-size:.78rem">No ${side.toLowerCase()} flow yet.</div>`;
+
+  const flowPanel=`
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-bottom:12px">
+      <div class="box" style="margin:0;border-color:rgba(16,185,129,.45)">
+        <h2><span class="g">🟢 High Buying Flow (Top 5)</span><span style="color:#8b9bb4;font-size:.7rem">By Sector &amp; Vol</span></h2>
+        ${flowRow(topBuy,'BUY')}
+      </div>
+      <div class="box" style="margin:0;border-color:rgba(239,68,68,.45)">
+        <h2><span class="r">🔴 High Selling Flow (Top 5)</span><span style="color:#8b9bb4;font-size:.7rem">By Sector &amp; Vol</span></h2>
+        ${flowRow(topSell,'SELL')}
+      </div>
+    </div>`;
+
   const secCards=(DATA.sectors||[]).map(s=>`<div class="card" style="cursor:pointer" onclick="setSec('${s.sector}')"><div class="lbl">${s.sector}</div><div class="val ${s.avg_score>=0?'g':'r'}">${s.avg_score>=0?'+':''}${s.avg_score}</div></div>`).join('');
   document.getElementById("top").innerHTML=`
+    ${flowPanel}
     <div class="grid">
       ${idx.map(i=>`<div class="card"><div class="lbl">${i.name}</div><div class="val ${i.pct>=0?'g':'r'}">₹${fmt(i.ltp)}</div><div class="lbl ${i.pct>=0?'g':'r'}">${i.pct>=0?'+':''}${i.pct}%</div></div>`).join('')}
       <div class="card"><div class="lbl">Bullish</div><div class="val g">${bullAll} (${bPct}%)</div></div>
       <div class="card"><div class="lbl">Bearish</div><div class="val r">${bearAll} (${rPct}%)</div></div>
-      <div class="card"><div class="lbl">Spikes ⚡</div><div class="val y">${DATA.breadth?.spikes??0}</div></div>
-      <div class="card"><div class="lbl">FVG / BOS</div><div class="val b">${DATA.breadth?.fvg??0} / ${DATA.breadth?.bos??0}</div></div>
+      <div class="card"><div class="lbl">High Conv 🔥</div><div class="val g">${DATA.breadth?.high_conv??0}</div></div>
+      <div class="card"><div class="lbl">ORB / Spikes</div><div class="val y">${DATA.breadth?.orb??0} / ${DATA.breadth?.spikes??0}</div></div>
     </div>
     <div class="bar"><div class="bar-g" style="width:${bPct}%"></div><div class="bar-r" style="width:${rPct}%"></div></div>
     ${secCards?`<div class="box"><h2><span>📊 Sector Flow (Tap to Filter)</span><span style="color:#8b9bb4;font-weight:400">${SEL_SEC}</span></h2><div class="grid" style="padding:8px;margin:0">${secCards}</div></div>`:''}
@@ -177,22 +232,36 @@ function render(){
 
   if(SEL_SEC!=="ALL")stk=stk.filter(r=>r.sector===SEL_SEC);
   if(q)stk=stk.filter(r=>r.name.toUpperCase().includes(q)||(r.sector||"").toUpperCase().includes(q));
+  if(PRESET==="HC")stk=stk.filter(r=>(r.conf||0)>=75);
+  else if(PRESET==="ORB")stk=stk.filter(r=>r.orb&&r.orb!=="—");
+  else if(PRESET==="FVGBOS")stk=stk.filter(r=>r.fvg||r.bos);
+  else if(PRESET==="SPIKE")stk=stk.filter(r=>r.spike);
+  else if(PRESET==="RSI")stk=stk.filter(r=>r.rsi>=70||r.rsi<=30);
 
-  const pinned=stk.filter(r=>PINS.includes(r.name));
-  const spikes=stk.filter(r=>r.spike).sort((a,b)=>(b.vol_ratio||0)-(a.vol_ratio||0));
-  const bull=stk.filter(r=>r.strength>0).sort((a,b)=>(b[sortBy]||0)-(a[sortBy]||0));
-  const bear=stk.filter(r=>r.strength<0).sort((a,b)=>sortBy==="strength"||sortBy==="pct"?(a[sortBy]||0)-(b[sortBy]||0):(b[sortBy]||0)-(a[sortBy]||0));
+  const presets=[["ALL","All"],["HC","🔥 High Conv (≥75)"],["ORB","🚀 ORB"],["FVGBOS","FVG / BOS"],["SPIKE","⚡ Spikes"],["RSI","RSI 70/30"]];
+  document.getElementById("presetBtns").innerHTML=presets.map(([k,l])=>`<button class="${PRESET===k?'active':''}" onclick="setPreset('${k}')">${l}</button>`).join('');
 
   const secs=["ALL",...new Set((DATA.rows||[]).filter(r=>r.sector&&r.sector!=="INDEX").map(r=>r.sector))];
   document.getElementById("secBtns").innerHTML=secs.map(s=>`<button class="${SEL_SEC===s?'active':''}" onclick="setSec('${s}')">${s}</button>`).join('');
 
-  const head=`<tr><th>Stock (Chart)</th><th>Sector</th><th>LTP</th><th>Chg%</th><th>Score</th><th>Swing</th><th>RSI</th><th>VWAP</th><th>5m OB</th><th>S1 / R1 / R2</th></tr>`;
+  const pinned=stk.filter(r=>PINS.includes(r.name));
+  const bull=stk.filter(r=>r.strength>0).sort((a,b)=>(b[sortBy]||0)-(a[sortBy]||0));
+  const bear=stk.filter(r=>r.strength<0).sort((a,b)=>sortBy==="strength"||sortBy==="pct"?(a[sortBy]||0)-(b[sortBy]||0):(b[sortBy]||0)-(a[sortBy]||0));
+
+  const head=`<tr><th>Stock (Chart)</th><th>Sector</th><th>LTP</th><th>Chg%</th><th>Conf</th><th>Score</th><th>ATR%</th><th>RSI</th><th>VWAP</th><th>5m OB</th><th>S1 / PP / R1</th><th></th></tr>`;
   document.getElementById("app").innerHTML=`
     ${pinned.length?`<div class="box"><h2><span>⭐ Pinned Watchlist</span><span class="y">${pinned.length}</span></h2><table>${head}${trs(pinned)}</table></div>`:''}
-    ${spikes.length?`<div class="box"><h2><span>⚡ Volume Spikes (≥1.5x Avg)</span><span class="y">${spikes.length}</span></h2><table>${head}${trs(spikes)}</table></div>`:''}
     <div class="box"><h2><span>🟢 Bullish Strength Board</span><span class="g">${bull.length}</span></h2><table>${head}${trs(bull)}</table></div>
     <div class="box"><h2><span>🔴 Bearish Strength Board</span><span class="r">${bear.length}</span></h2><table>${head}${trs(bear)}</table></div>
   `;
+}
+
+function exportScannerCSV(){
+  if(!DATA)return;
+  const rows=[["Name","Sector","LTP","Pct","Conf","Strength","Swing","ATR_Pct","RSI","VWAP","ORB","FVG","BOS","OB","S1","PP","R1"],
+    ...(DATA.rows||[]).map(r=>[r.name,r.sector,r.ltp,r.pct,r.conf,r.strength,r.swing,r.atr_pct,r.rsi,r.vwap_side,r.orb,r.fvg,r.bos,`"${r.ob_zone}"`,r.s1,r.pp,r.r1])];
+  const blob=new Blob([rows.map(r=>r.join(",")).join("\n")],{type:"text/csv"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="vara_scan.csv";a.click();
 }
 
 function calcRR(){
@@ -226,14 +295,12 @@ function addTrade(){
   const pnl=side==="LONG"?(exit-entry)*qty:(entry-exit)*qty;
   TRADES.unshift({date:new Date().toLocaleDateString("en-IN"),sym,side,entry,exit,qty,pnl:Math.round(pnl*100)/100,note});
   localStorage.setItem("vara_trades",JSON.stringify(TRADES));
-  document.getElementById("j_sym").value="";
-  document.getElementById("j_entry").value="";
-  document.getElementById("j_exit").value="";
-  document.getElementById("j_note").value="";
+  ["j_sym","j_entry","j_exit","j_note"].forEach(id=>document.getElementById(id).value="");
   renderJournal();
 }
 function delTrade(i){TRADES.splice(i,1);localStorage.setItem("vara_trades",JSON.stringify(TRADES));renderJournal()}
 function clearTrades(){if(confirm("Delete all journal trades?")){TRADES=[];localStorage.setItem("vara_trades","[]");renderJournal()}}
+
 function renderJournal(){
   const wins=TRADES.filter(t=>t.pnl>0), losses=TRADES.filter(t=>t.pnl<0);
   const net=TRADES.reduce((a,b)=>a+b.pnl,0);
@@ -246,6 +313,25 @@ function renderJournal(){
     <div class="card"><div class="lbl">Win Rate</div><div class="val b">${wr}%</div></div>
     <div class="card"><div class="lbl">Profit Factor</div><div class="val y">${pf}</div></div>
   `;
+
+  const bySym={};
+  TRADES.forEach(t=>bySym[t.sym]=(bySym[t.sym]||0)+t.pnl);
+  const symArr=Object.entries(bySym).sort((a,b)=>b[1]-a[1]);
+  document.getElementById("j_best").textContent=symArr.length?`Best: ${symArr[0][0]} (₹${fmt(symArr[0][1])}) | Worst: ${symArr[symArr.length-1][0]} (₹${fmt(symArr[symArr.length-1][1])})`:"";
+
+  const chron=[...TRADES].reverse();
+  let cum=0;
+  const pts=[0,...chron.map(t=>cum+=t.pnl)];
+  if(pts.length>1){
+    const minV=Math.min(...pts), maxV=Math.max(...pts), span=Math.max(maxV-minV,1);
+    const W=600, H=110;
+    const coords=pts.map((v,i)=>`${(i/(pts.length-1))*W},${H-((v-minV)/span)*H}`).join(" ");
+    const stroke=net>=0?"#10b981":"#ef4444";
+    document.getElementById("j_chart").innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:110px;display:block"><polyline fill="none" stroke="${stroke}" stroke-width="3" points="${coords}"/></svg>`;
+  } else {
+    document.getElementById("j_chart").innerHTML=`<div style="color:#8b9bb4;font-size:.8rem">Log at least 1 trade to draw your equity curve.</div>`;
+  }
+
   document.getElementById("j_rows").innerHTML=TRADES.length?TRADES.map((t,i)=>`
     <tr><td>${t.date}</td><td><b>${t.sym}</b></td><td>${t.side}</td><td>₹${fmt(t.entry)}</td><td>₹${fmt(t.exit)}</td><td>${t.qty}</td>
     <td class="${t.pnl>=0?'g':'r'}"><b>${t.pnl>=0?'+':''}₹${fmt(t.pnl)}</b></td><td>${t.note}</td>
