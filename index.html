@@ -15,11 +15,11 @@ a{color:#2962ff;text-decoration:none}
 .nav{display:flex;align-items:center;gap:4px;padding:6px 10px;background:#131722;border-bottom:1px solid #2a2e39;flex-wrap:wrap}
 .nav button{background:#1e222d;color:#d1d4dc;border:1px solid #2a2e39;border-radius:4px;padding:5px 9px;font-size:12px;cursor:pointer}
 .nav button.active,.btn-p,.pill.active,.tf-btn.active{background:#2962ff;border-color:#2962ff;color:#fff}
-.breadth{display:flex;align-items:center;gap:6px;margin-left:auto;font-size:11px}
+.breadth{display:flex;align-items:center;gap:6px;margin-left:auto;font-size:11px;flex-wrap:wrap}
 .bbar{width:65px;height:6px;border-radius:3px;overflow:hidden;display:flex;background:#2a2e39}
 .bbar-g{background:#26a69a}.bbar-r{background:#ef5350}
 .workspace{display:grid;grid-template-columns:1fr 330px;min-height:calc(100vh - 96px)}
-.workspace.no-side,.workspace.no-side .sidebar{grid-template-columns:1fr}
+.workspace.no-side{grid-template-columns:1fr}
 .workspace.no-side .sidebar{display:none}
 @media(max-width:900px){.workspace{grid-template-columns:1fr}.sidebar{height:auto;max-height:560px}.chart-wrap{height:380px}}
 .chart-stage{display:flex;flex-direction:column;border-right:1px solid #2a2e39}
@@ -85,10 +85,12 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
   <button id="tbtn-calc" onclick="showTab('calc')">R:R Calc</button>
   <button id="tbtn-journal" onclick="showTab('journal')">Journal</button>
   <button onclick="exportScannerCSV()">⬇ CSV</button>
+  <button id="ref-btn" onclick="manualRefresh()">↻ Refresh</button>
   <div class="breadth">
     <span id="btxt" class="mut"></span>
     <div class="bbar"><div class="bbar-g" id="bg"></div><div class="bbar-r" id="br"></div></div>
     <span id="meta" class="mut">Loading…</span>
+    <span id="cd" class="badge b">15s</span>
   </div>
 </div>
 
@@ -145,7 +147,7 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
           <option value="vol_ratio">Vol Ratio</option>
           <option value="atr_pct">ATR %</option>
         </select>
-        <select id="capSel" onchange="SEL_CAP=this.value;LIMIT=50;renderWL()">
+        <select id="capSel" onchange="CAP=this.value;LIMIT=50;renderWL()">
           <option value="ALL">All Caps</option>
           <option value="LARGE CAP">Large Cap</option>
           <option value="MID CAP">Mid Cap</option>
@@ -273,7 +275,8 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
 
 <script src="https://s3.tradingview.com/tv.js"></script>
 <script>
-let DATA=null,HIST=null,HIDX=null,CACHE={},TAB="home",SYM=null,TF="5",LIVE=true,WLT="ALL",SEC="ALL",CAP="ALL",BM="G",CM="G",LIMIT=50,TMR=null,RP_I=0,RP_T=null,DT="none",DP=null;
+const REFRESH_SEC=15;
+let DATA=null,HIST=null,HIDX=null,CACHE={},TAB="home",SYM=null,TF="5",LIVE=true,WLT="ALL",SEC="ALL",CAP="ALL",BM="G",CM="G",LIMIT=50,TMR=null,RP_I=0,RP_T=null,DT="none",DP=null,CD=REFRESH_SEC;
 let DRAWS=JSON.parse(localStorage.getItem("vara_draws")||"{}"),PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]"),TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
 const BK=[{l:"0-1%",t:a=>a>0&&a<2},{l:"2-3%",t:a=>a>=2&&a<4},{l:"4-7%",t:a=>a>=4&&a<8},{l:"8-10%",t:a=>a>=8&&a<=10},{l:">10%",t:a=>a>10}];
 const TFS=[["1","1m"],["3","3m"],["5","5m"],["15","15m"],["30","30m"],["60","1h"],["240","4h"],["D","1D"],["W","1W"],["M","1M"],["3M","3M"],["12M","1Y"]];
@@ -499,9 +502,11 @@ function exportScannerCSV(){if(!DATA)return;const r=[["Name","Sector","LTP","Pct
 function exportCSV(){const r=[["Date","Sym","Side","Entry","Exit","Qty","PnL","Tag"],...TRADES.map(t=>[t.date,t.sym,t.side,t.entry,t.exit,t.qty,t.pnl,t.note])];const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([r.map(x=>x.join(",")).join("\n")],{type:"text/csv"}));a.download="vara_journal.csv";a.click();}
 
 renderTF();
+function manualRefresh(){CD=REFRESH_SEC;$("cd").textContent="…";load();}
 function load(){
   fetch("data.json?t="+Date.now(),{cache:"no-store"}).then(safeJSON).then(d=>{
     DATA=d; $("meta").textContent=d.updated_at||"Live";
+    CD=REFRESH_SEC; $("cd").textContent=CD+"s";
     renderTape(); renderHome();
     if(!SYM&&d.rows?.length){SYM=(d.rows.find(x=>x.name==="BTC")||d.rows[0]).name;}
     if(TAB==="terminal")renderWL();
@@ -509,7 +514,12 @@ function load(){
     else if(TAB==="crypto")renderCrypto();
   }).catch(e=>{$("meta").textContent="Err: "+e.message;});
 }
-load(); setInterval(load,60000);
+load();
+setInterval(()=>{
+  CD--;
+  if(CD<=0){CD=REFRESH_SEC;load();}
+  $("cd").textContent=CD+"s";
+},1000);
 </script>
 </body>
 </html>
