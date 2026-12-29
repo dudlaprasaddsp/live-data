@@ -1,7 +1,9 @@
 import csv
+import html
 import io
 import json
 import math
+import os
 import re
 import sys
 import time
@@ -11,13 +13,14 @@ import requests
 
 IST = timezone(timedelta(hours=5, minutes=30))
 OUT_FILE = Path("corp_deals.json")
+STATE_FILE = Path("alert_state.json")
 COOLDOWN_MINUTES = 30
 
 NSE_HOME = "https://www.nseindia.com/companies-listing/corporate-filings-actions"
 NSE_CA_URL = "https://www.nseindia.com/api/corporates-corporateActions"
 NSE_DEALS_CSV_URL = "https://www.nseindia.com/api/historicalOR/bulk-block-short-deals"
 NSE_SNAPSHOT_URL = "https://www.nseindia.com/api/snapshot-capital-market-largedeal"
-
+NSE_FIIDII_URL = "https://www.nseindia.com/api/fiidiiTradeReact"
 BSE_CA_URL = "https://api.bseindia.com/BseIndiaAPI/api/DefaultData/w"
 
 NSE_HEADERS = {
@@ -56,9 +59,8 @@ def clean_str(val):
 
 
 def parse_date_sort(d_str):
-    """Return YYYY-MM-DD for reliable sorting; empty string if unparseable."""
     s = clean_str(d_str)
-    for fmt in ("%d-%b-%Y", "%d %b %Y", "%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%Y%m%d"):
+    for fmt in ("%d-%b-%Y", "%d %b %Y", "%d-%m-%Y", "%d/%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%Y%m%d"):
         try:
             return datetime.strptime(s, fmt).strftime("%Y-%m-%d")
         except Exception:
@@ -67,7 +69,6 @@ def parse_date_sort(d_str):
 
 
 def classify_actions(text):
-    """Return list of matching action types from free-text purpose/subject."""
     t = clean_str(text).lower()
     types = []
     if re.search(r"\bsplit\b|sub[\s-]*division|subdivision", t):
@@ -88,6 +89,14 @@ def norm_side(val):
     return s or "—"
 
 
+def pick_key(row_lower, candidates):
+    for key in row_lower:
+        for cand in candidates:
+            if cand in key:
+                return row_lower[key]
+    return ""
+
+
 def nse_session():
     s = requests.Session()
     s.headers.update(NSE_HEADERS)
@@ -102,7 +111,6 @@ def nse_session():
 def nse_get(sess, url, params=None):
     r = sess.get(url, params=params, timeout=25)
     if r.status_code in (401, 403):
-        # Retry once after refreshing cookies from filings page
         try:
             sess.get(NSE_HOME, timeout=15)
             time.sleep(0.8)
@@ -111,6 +119,30 @@ def nse_get(sess, url, params=None):
             pass
     r.raise_for_status()
     return r
+
+
+def fetch_fii_dii(sess):
+    data = nse_get(sess, NSE_FIIDII_URL).json()
+    if not isinstance(data, list) or not data:
+        raise ValueError("Empty FII/DII response")
+    out = {"date": "", "fii": {"buy": 0.0, "sell": 0.0, "net": 0.0}, "dii": {"buy": 0.0, "sell": 0.0, "net": 0.0}}
+    for row in data:
+        cat = clean_str(row.get("category")).upper()
+        dt = clean_str(row.get("date"))
+        if dt and not out["date"]:
+            out["date"] = dt
+        vals = {
+            "buy": clean_num(row.get("buyValue"), 0.0, 2),
+            "sell": clean_num(row.get("sellValue"), 0.0, 2),
+            "net": clean_num(row.get("netValue"), 0.0, 2),
+        }
+        if "FII" in cat or "FPI" in cat:
+            out["fii"] = vals
+        elif "DII" in cat:
+            out["dii"] = vals
+    if not out["date"]:
+        raise ValueError("No date in FII/DII data")
+    return out
 
 
 def fetch_nse_actions(sess, start_dt, end_dt):
@@ -122,7 +154,6 @@ def fetch_nse_actions(sess, start_dt, end_dt):
     data = nse_get(sess, NSE_CA_URL, params=params).json()
     if not isinstance(data, list):
         raise ValueError("Unexpected NSE corporate actions format")
-
     out = []
     for row in data:
         subject = clean_str(row.get("subject"))
@@ -130,7 +161,6 @@ def fetch_nse_actions(sess, start_dt, end_dt):
         if not types:
             continue
         symbol = clean_str(row.get("symbol")).upper()
-        comp = clean_str(row.get("comp"))
         ex_date = clean_str(row.get("exDate"))
         if not symbol or not ex_date:
             continue
@@ -140,7 +170,7 @@ def fetch_nse_actions(sess, start_dt, end_dt):
                 "exchange": "NSE",
                 "type": act,
                 "symbol": symbol,
-                "company": comp,
+                "company": clean_str(row.get("comp")),
                 "ex_date": ex_date,
                 "sort_date": sort_dt,
                 "record_date": "",
@@ -165,7 +195,6 @@ def fetch_bse_actions(start_dt, end_dt):
     data = r.json()
     if not isinstance(data, list):
         raise ValueError("Unexpected BSE corporate actions format")
-
     out = []
     for row in data:
         purpose = clean_str(row.get("Purpose"))
@@ -176,7 +205,6 @@ def fetch_bse_actions(start_dt, end_dt):
         long_name = clean_str(row.get("long_name"))
         scrip_code = clean_str(row.get("scrip_code"))
         ex_date = clean_str(row.get("Ex_date") or row.get("exdate"))
-        rec_date = clean_str(row.get("RD_Date"))
         symbol = short_name or scrip_code
         if not symbol or not ex_date:
             continue
@@ -189,25 +217,16 @@ def fetch_bse_actions(start_dt, end_dt):
                 "company": long_name or short_name,
                 "ex_date": ex_date,
                 "sort_date": sort_dt,
-                "record_date": rec_date,
+                "record_date": clean_str(row.get("RD_Date")),
                 "details": purpose,
             })
     return out
 
 
-def pick_key(row_lower, candidates):
-    for key in row_lower:
-        for cand in candidates:
-            if cand in key:
-                return row_lower[key]
-    return ""
-
-
-def fetch_nse_block_deals(sess, start_dt, end_dt):
+def fetch_nse_deals(sess, start_dt, end_dt, option_type, snap_key):
     out = []
-    # Primary: CSV endpoint avoids the 70-row JSON cap
     params = {
-        "optionType": "block_deals",
+        "optionType": option_type,
         "from": start_dt.strftime("%d-%m-%Y"),
         "to": end_dt.strftime("%d-%m-%Y"),
         "csv": "true",
@@ -241,9 +260,8 @@ def fetch_nse_block_deals(sess, start_dt, end_dt):
     except Exception:
         pass
 
-    # Fallback: Latest block deal snapshot
     snap = nse_get(sess, NSE_SNAPSHOT_URL).json()
-    for row in snap.get("BLOCK_DEALS_DATA") or []:
+    for row in snap.get(snap_key) or []:
         sym = clean_str(row.get("symbol")).upper()
         if not sym:
             continue
@@ -265,14 +283,16 @@ def fetch_nse_block_deals(sess, start_dt, end_dt):
     return out
 
 
-def fetch_bse_block_deals():
-    # Optional wrapper: github.com/RuchiTanmay/bseindia
+def fetch_bse_deals(func_name):
     from bseindia import equity
 
-    df = equity.block_deal_as_on_today()
+    fn = getattr(equity, func_name, None)
+    if not callable(fn):
+        return None  # Function not exposed in installed bseindia version
+
+    df = fn()
     if df is None or getattr(df, "empty", True):
         return []
-
     out = []
     for raw in df.to_dict(orient="records"):
         row = {clean_str(k).lower(): clean_str(v) for k, v in raw.items()}
@@ -289,116 +309,4 @@ def fetch_bse_block_deals():
             "date": d_str,
             "sort_date": parse_date_sort(d_str),
             "client": pick_key(row, ["client name", "client"]),
-            "side": norm_side(pick_key(row, ["deal type", "buy/sell", "buy / sell", "side"])),
-            "qty": qty,
-            "price": price,
-            "value_cr": clean_num((qty * price) / 1e7, 0.0, 2),
-        })
-    return out
-
-
-def dedupe(items, keys):
-    seen = set()
-    res = []
-    for it in items:
-        k = tuple(clean_str(it.get(x)) for x in keys)
-        if k in seen:
-            continue
-        seen.add(k)
-        res.append(it)
-    return res
-
-
-def load_existing():
-    if OUT_FILE.exists():
-        try:
-            return json.loads(OUT_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return {"updated_at": "", "fetched_ts": 0, "status": {}, "actions": [], "block_deals": []}
-
-
-def main():
-    force = "--force" in sys.argv
-    prev = load_existing()
-    now_ts = int(time.time())
-
-    if not force and prev.get("fetched_ts") and (now_ts - prev["fetched_ts"]) < COOLDOWN_MINUTES * 60:
-        print(f"Skipping corp_deals.json refresh (updated < {COOLDOWN_MINUTES}m ago)")
-        return
-
-    now_ist = datetime.now(IST)
-    ca_start = now_ist - timedelta(days=30)
-    ca_end = now_ist + timedelta(days=60)
-    deal_start = now_ist - timedelta(days=7)
-
-    prev_actions = prev.get("actions") or []
-    prev_deals = prev.get("block_deals") or []
-    status = {}
-
-    sess = nse_session()
-
-    # 1. NSE Corporate Actions
-    try:
-        nse_ca = fetch_nse_actions(sess, ca_start, ca_end)
-        status["nse_actions"] = f"ok ({len(nse_ca)})"
-    except Exception as e:
-        nse_ca = [x for x in prev_actions if x.get("exchange") == "NSE"]
-        status["nse_actions"] = f"cached ({type(e).__name__})"
-
-    # 2. BSE Corporate Actions
-    try:
-        bse_ca = fetch_bse_actions(ca_start, ca_end)
-        status["bse_actions"] = f"ok ({len(bse_ca)})"
-    except Exception as e:
-        bse_ca = [x for x in prev_actions if x.get("exchange") == "BSE"]
-        status["bse_actions"] = f"cached ({type(e).__name__})"
-
-    # 3. NSE Block Deals
-    try:
-        nse_bd = fetch_nse_block_deals(sess, deal_start, now_ist)
-        status["nse_deals"] = f"ok ({len(nse_bd)})"
-    except Exception as e:
-        nse_bd = [x for x in prev_deals if x.get("exchange") == "NSE"]
-        status["nse_deals"] = f"cached ({type(e).__name__})"
-
-    # 4. BSE Block Deals
-    try:
-        bse_bd = fetch_bse_block_deals()
-        status["bse_deals"] = f"ok ({len(bse_bd)})"
-    except ImportError:
-        bse_bd = [x for x in prev_deals if x.get("exchange") == "BSE"]
-        status["bse_deals"] = "needs bseindia pkg"
-    except Exception as e:
-        bse_bd = [x for x in prev_deals if x.get("exchange") == "BSE"]
-        status["bse_deals"] = f"cached ({type(e).__name__})"
-
-    actions = dedupe(
-        nse_ca + bse_ca,
-        ["exchange", "symbol", "type", "sort_date", "details"],
-    )
-    actions.sort(key=lambda x: (x.get("sort_date") or "", x.get("symbol") or ""), reverse=True)
-
-    deals = dedupe(
-        nse_bd + bse_bd,
-        ["exchange", "symbol", "sort_date", "client", "side", "qty", "price"],
-    )
-    deals.sort(key=lambda x: (x.get("sort_date") or "", x.get("value_cr") or 0), reverse=True)
-
-    payload = {
-        "updated_at": now_ist.strftime("%d %b %Y, %I:%M %p IST"),
-        "fetched_ts": now_ts,
-        "status": status,
-        "actions": actions,
-        "block_deals": deals,
-    }
-
-    OUT_FILE.write_text(
-        json.dumps(payload, separators=(",", ":"), allow_nan=False),
-        encoding="utf-8",
-    )
-    print(f"Saved corp_deals.json: {len(actions)} actions, {len(deals)} block deals | {status}")
-
-
-if __name__ == "__main__":
-    main()
+            "side": norm_side(pick_key(row, ["deal type
