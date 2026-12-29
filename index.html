@@ -28,6 +28,11 @@ a{color:#2962ff;text-decoration:none}
 .draw-bar{background:#141824}
 .chart-title{font-size:15px;font-weight:700;color:#fff;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .badge{padding:1px 5px;border-radius:3px;font-size:10px;font-weight:700;background:#2a2e39}
+.b-nse{background:#1e3a8a;color:#93c5fd}
+.b-bse{background:#7c2d12;color:#fdba74}
+.b-split{background:#4c1d95;color:#ddd6fe}
+.b-bonus{background:#14532d;color:#86efac}
+.b-div{background:#78350f;color:#fcd34d}
 .tf-btn,.pill{background:#131722;color:#d1d4dc;border:1px solid #2a2e39;border-radius:3px;padding:3px 7px;font-size:11px;cursor:pointer;white-space:nowrap}
 .tf-long{border-color:#26a69a;color:#26a69a}
 .chart-wrap{width:100%;height:480px;background:#131722}
@@ -67,6 +72,9 @@ button{cursor:pointer}
 table{width:100%;border-collapse:collapse;font-size:12px}
 th,td{padding:6px 8px;text-align:left;border-bottom:1px solid #2a2e39;white-space:nowrap}
 th{color:#787b86;font-size:10px;text-transform:uppercase}
+td.wrap{white-space:normal;min-width:180px;max-width:360px}
+tr.clk{cursor:pointer}
+tr.clk:hover{background:#262b38}
 .hidden{display:none}
 .foot{text-align:center;color:#787b86;font-size:11px;padding:12px}
 </style>
@@ -83,6 +91,7 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
   <button id="tbtn-terminal" onclick="showTab('terminal')">Chart &amp; Watchlist</button>
   <button id="tbtn-buckets" onclick="showTab('buckets')">% Buckets</button>
   <button id="tbtn-crypto" onclick="showTab('crypto')">Crypto %</button>
+  <button id="tbtn-events" onclick="showTab('events')">📢 Splits &amp; Deals</button>
   <button id="tbtn-history" onclick="showTab('history')">🕯️ Replay &amp; Draw</button>
   <button id="tbtn-calc" onclick="showTab('calc')">R:R Calc</button>
   <button id="tbtn-journal" onclick="showTab('journal')">Journal</button>
@@ -104,6 +113,7 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
     <h2><span>⚡ Quick Jump</span></h2>
     <div class="grid" style="padding:10px;margin:0">
       <button class="btn-p" onclick="showTab('terminal')">📈 Live Chart &amp; Watchlist</button>
+      <button onclick="showTab('events')">📢 Splits, Bonus, Div &amp; Deals</button>
       <button onclick="showTab('buckets')">📊 Stock % Buckets</button>
       <button onclick="showTab('crypto')">🪙 Crypto %</button>
       <button onclick="showTab('history')">🕯️ Replay &amp; Draw</button>
@@ -174,7 +184,7 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
 <div id="tab-buckets" class="panel hidden">
   <div class="row" style="margin-bottom:10px">
     <button id="bm-G" class="btn-p" onclick="setBM('G')">🟢 Gainers</button>
-    <button id="bm-L" onclick="setBM('L')">🔴 Losers</button>
+    <button id="bm-L" class="btn-p" onclick="setBM('L')">🔴 Losers</button>
     <button id="bm-B" onclick="setBM('B')">Both</button>
     <select id="bsort" onchange="renderBuckets()">
       <option value="pct_desc">% Move High→Low</option>
@@ -199,6 +209,29 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
     </select>
   </div>
   <div id="crypto-app"></div>
+</div>
+
+<div id="tab-events" class="panel hidden">
+  <div class="grid" id="ev-kpis"></div>
+  <div class="box" style="padding:10px">
+    <div class="row" style="margin-bottom:8px">
+      <button id="evb-ALL" class="btn-p" onclick="setEvType('ALL')">All</button>
+      <button id="evb-SPLIT" onclick="setEvType('SPLIT')">✂️ Splits</button>
+      <button id="evb-BONUS" onclick="setEvType('BONUS')">🎁 Bonus</button>
+      <button id="evb-DIVIDEND" onclick="setEvType('DIVIDEND')">💰 Dividend</button>
+      <button id="evb-BLOCK" onclick="setEvType('BLOCK')">🏦 Block Deals</button>
+      <button onclick="loadEvents(true)" style="margin-left:auto">↻ Reload</button>
+    </div>
+    <div class="row">
+      <span id="evex-ALL" class="pill active" onclick="setEvEx('ALL')">ALL</span>
+      <span id="evex-NSE" class="pill" onclick="setEvEx('NSE')">NSE</span>
+      <span id="evex-BSE" class="pill" onclick="setEvEx('BSE')">BSE</span>
+      <input id="ev-q" style="flex:1;min-width:140px" placeholder="Search stock, company, or client…" oninput="renderEvents()">
+      <button onclick="$('ev-q').value='';renderEvents()">✕</button>
+    </div>
+    <div id="ev-status" class="mut" style="font-size:11px;margin-top:6px">Loading corp_deals.json…</div>
+  </div>
+  <div id="ev-body"></div>
 </div>
 
 <div id="tab-history" class="panel hidden">
@@ -278,18 +311,20 @@ th{color:#787b86;font-size:10px;text-transform:uppercase}
   </div>
 </div>
 
-<div class="foot">Zones &amp; pivots inferred from OHLCV candles. | <a href="https://dudla-2.myshopify.com" target="_blank">Vara Store</a></div>
+<div class="foot">Zones &amp; pivots inferred from OHLCV candles. Corporate actions &amp; block deals from NSE/BSE public feeds. | <a href="https://dudla-2.myshopify.com" target="_blank">Vara Store</a></div>
 
 <script src="https://s3.tradingview.com/tv.js"></script>
 <script>
 const REFRESH_SEC=15;
-let DATA=null,HIST=null,HIDX=null,CACHE={},ALL_HSYMS=[],TAB="home",SYM=null,TF="5",LIVE=true,WLT="ALL",SEC="ALL",CAP="ALL",BM="G",CM="G",LIMIT=50,TMR=null,RP_I=0,RP_T=null,DT="none",DP=null,CD=REFRESH_SEC;
+let DATA=null,CORP=null,HIST=null,HIDX=null,CACHE={},ALL_HSYMS=[],TAB="home",SYM=null,TF="5",LIVE=true,WLT="ALL",SEC="ALL",CAP="ALL",BM="G",CM="G",EVT="ALL",EVEX="ALL",LIMIT=50,TMR=null,RP_I=0,RP_T=null,DT="none",DP=null,CD=REFRESH_SEC;
 let DRAWS=JSON.parse(localStorage.getItem("vara_draws")||"{}"),PINS=JSON.parse(localStorage.getItem("vara_pins")||"[]"),TRADES=JSON.parse(localStorage.getItem("vara_trades")||"[]");
 const BK=[{l:"0-1%",t:a=>a>0&&a<2},{l:"2-3%",t:a=>a>=2&&a<4},{l:"4-7%",t:a=>a>=4&&a<8},{l:"8-10%",t:a=>a>=8&&a<=10},{l:">10%",t:a=>a>10}];
 const TFS=[["1","1m"],["3","3m"],["5","5m"],["15","15m"],["30","30m"],["60","1h"],["240","4h"],["D","1D"],["W","1W"],["M","1M"],["3M","3M"],["12M","1Y"]];
 const ORD=["1m","3m","5m","15m","30m","1h","4h","1d","1w"];
 const $=id=>document.getElementById(id);
 const fmt=n=>Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtInt=n=>Number(n||0).toLocaleString("en-IN");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const cur=r=>(r.sector==="CRYPTO"||r.sector==="GLOBAL"||r.sector==="COMMODITY")?"$":r.sector==="FOREX"?"":"₹";
 const safeJSON=r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.text().then(t=>JSON.parse(t.replace(/:\s*(NaN|-?Infinity)\b/g,": 0")))};
 
@@ -299,8 +334,8 @@ function tickClock(){
 }
 
 function tvSym(r){
-  const n=(r.name||"").toUpperCase();
-  const map={"NIFTY 50":"NSE:NIFTY","NIFTY BANK":"NSE:BANKNIFTY","S&P 500":"SP:SPX","NASDAQ":"NASDAQ:IXIC","DOW JONES":"DJ:DJI","GOLD":"TVC:GOLD","CRUDE OIL":"TVC:USOIL","USD/INR":"FX_IDC:USDINR"};
+  const n=(r.name||"").replace(/\s*\(BSE\)$/i,"").toUpperCase();
+  const map={"NIFTY 50":"NSE:NIFTY","NIFTY BANK":"NSE:BANKNIFTY","SENSEX":"BSE:SENSEX","S&P 500":"SP:SPX","NASDAQ":"NASDAQ:IXIC","DOW JONES":"DJ:DJI","GOLD":"TVC:GOLD","CRUDE OIL":"TVC:USOIL","USD/INR":"FX_IDC:USDINR"};
   if(map[n])return map[n];
   return r.sector==="CRYPTO"?`BINANCE:${n}USDT`:r.sector==="BSE"?`BSE:${n}`:`NSE:${n}`;
 }
@@ -308,7 +343,7 @@ const tvUrl=r=>`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(t
 
 function showTab(id){
   TAB=id; if(id!=="history")stopRP();
-  ["home","terminal","buckets","crypto","history","calc","journal"].forEach(t=>{
+  ["home","terminal","buckets","crypto","events","history","calc","journal"].forEach(t=>{
     $("tab-"+t).classList.toggle("hidden",t!==id);
     $("tbtn-"+t).classList.toggle("active",t===id);
   });
@@ -316,6 +351,7 @@ function showTab(id){
   else if(id==="terminal"){renderWL();if(SYM)drawTV(SYM);}
   else if(id==="buckets")renderBuckets();
   else if(id==="crypto")renderCrypto();
+  else if(id==="events")loadEvents(false);
   else if(id==="history")loadHist();
   else if(id==="calc")calcRR();
   else if(id==="journal")renderJ();
@@ -325,6 +361,14 @@ function openKPI(t){
   SEC="ALL"; CAP="ALL"; $("capSel").value="ALL"; $("q").value="";
   setWLT(t);
   showTab("terminal");
+}
+
+function openEvSym(sym,exch){
+  const rows=DATA?.rows||[];
+  const exactBse=exch==="BSE"?rows.find(r=>r.name===`${sym} (BSE)`):null;
+  const hit=exactBse||rows.find(r=>r.name.toUpperCase()===sym.toUpperCase());
+  if(hit)selSym(hit.name);
+  else window.open(`https://www.tradingview.com/chart/?symbol=${encodeURIComponent((exch==="BSE"?"BSE:":"NSE:")+sym)}`,"_blank");
 }
 
 function toggleFS(on){$("chart-stage").classList.toggle("fullscreen",on);document.body.style.overflow=on?"hidden":"";if(SYM)drawTV(SYM);}
@@ -342,13 +386,13 @@ function drawTV(name){
   $("tv_box").innerHTML="";
   if(window.TradingView&&TradingView.widget){
     new TradingView.widget({autosize:true,symbol:tvSym(r),interval:TF,timezone:"Asia/Kolkata",theme:"dark",style:"1",locale:"en",enable_publishing:false,allow_symbol_change:true,container_id:"tv_box"});
-  } else $("tv_box").innerHTML=`<div style="padding:16px" class="mut"><a href="${tvUrl(r)}" target="_blank">Open ${r.name} on TradingView ↗</a></div>`;
+  } else $("tv_box").innerHTML=`<div style="padding:16px" class="mut"><a href="${tvUrl(r)}" target="_blank">Open ${esc(r.name)} on TradingView ↗</a></div>`;
 }
 
 function selSym(name){
   const r=(DATA?.rows||[]).find(x=>x.name===name); if(!r)return;
   SYM=name; showTab("terminal");
-  $("ch-title").innerHTML=`${r.name} <span class="badge">${r.sector||"NSE"}</span>`;
+  $("ch-title").innerHTML=`${esc(r.name)} <span class="badge">${esc(r.sector||"NSE")}</span>`;
   $("ch-sub").innerHTML=`<b class="${r.pct>=0?'g':'r'}">${cur(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b> · Conf:${r.conf??0} · Vol:${r.vol_ratio||1}x`;
   $("ch-pin").textContent=PINS.includes(name)?"⭐ Pinned":"☆ Watch";
   $("ch-tv").href=tvUrl(r);
@@ -356,7 +400,7 @@ function selSym(name){
     <div class="stat-cell"><div class="stat-lbl">Conf</div><div class="stat-val y">${r.conf??0}/100</div></div>
     <div class="stat-cell"><div class="stat-lbl">Score</div><div class="stat-val ${r.strength>=0?'g':'r'}">${r.strength}</div></div>
     <div class="stat-cell"><div class="stat-lbl">RSI</div><div class="stat-val">${r.rsi??'—'}</div></div>
-    <div class="stat-cell"><div class="stat-lbl">VWAP</div><div class="stat-val">${r.vwap_side||'—'}</div></div>
+    <div class="stat-cell"><div class="stat-lbl">VWAP</div><div class="stat-val">${esc(r.vwap_side||'—')}</div></div>
     <div class="stat-cell"><div class="stat-lbl">S1/PP/R1</div><div class="stat-val" style="font-size:11px">${r.s1??'—'}/${r.pp??'—'}/${r.r1??'—'}</div></div>`;
   drawTV(name); renderWL();
 }
@@ -364,8 +408,8 @@ function togglePin(){if(!SYM)return;PINS=PINS.includes(SYM)?PINS.filter(x=>x!==S
 function planActive(){const r=(DATA?.rows||[]).find(x=>x.name===SYM);if(!r)return;$("c_title").textContent="🧮 Plan: "+r.name;$("c_entry").value=r.ltp;$("c_sl").value=r.s1||r.ltp;$("c_tgt").value=r.r1||r.ltp;showTab("calc");}
 
 function renderTape(){
-  const want=["Nifty 50","Nifty Bank","S&P 500","NASDAQ","Gold","BTC","ETH","SOL"];
-  $("tape").innerHTML=(DATA?.rows||[]).filter(r=>want.includes(r.name)).map(r=>`<div class="ticker" onclick="selSym('${r.name}')"><b>${r.name}</b> ${cur(r)}${fmt(r.ltp)} <span class="${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</span></div>`).join('');
+  const want=["Nifty 50","Nifty Bank","SENSEX","S&P 500","NASDAQ","Gold","BTC","ETH","SOL"];
+  $("tape").innerHTML=(DATA?.rows||[]).filter(r=>want.includes(r.name)).map(r=>`<div class="ticker" onclick="selSym('${esc(r.name)}')"><b>${esc(r.name)}</b> ${cur(r)}${fmt(r.ltp)} <span class="${r.pct>=0?'g':'r'}">${r.pct>=0?'+':''}${r.pct}%</span></div>`).join('');
   const b=DATA?.breadth?.bullish||0, s=DATA?.breadth?.bearish||0, tot=Math.max(b+s,1);
   $("btxt").innerHTML=`<span class="g">${b}</span>/<span class="r">${s}</span>`;
   $("bg").style.width=(b/tot*100)+"%"; $("br").style.width=(s/tot*100)+"%";
@@ -380,7 +424,7 @@ function renderHome(){
     <div class="card clk" onclick="openKPI('SELL')"><div class="stat-lbl">Bearish ↗</div><div class="stat-val r">${rows.filter(r=>r.strength<0).length}</div></div>
     <div class="card clk" onclick="openKPI('HC')"><div class="stat-lbl">HC ≥75 ↗</div><div class="stat-val y">${rows.filter(r=>(r.conf||0)>=75).length}</div></div>
     <div class="card clk" onclick="openKPI('SPK')"><div class="stat-lbl">Spikes ⚡ ↗</div><div class="stat-val b">${rows.filter(r=>r.spike).length}</div></div>`;
-  const mk=(list,c)=>list.map(r=>`<div class="bitem" onclick="selSym('${r.name}')"><div><b>${r.name}</b> <span class="badge">${r.sector||'NSE'}</span></div><div class="${c}"><b>${cur(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div></div>`).join('')||'<div class="mut" style="padding:10px">None</div>';
+  const mk=(list,c)=>list.map(r=>`<div class="bitem" onclick="selSym('${esc(r.name)}')"><div><b>${esc(r.name)}</b> <span class="badge">${esc(r.sector||'NSE')}</span></div><div class="${c}"><b>${cur(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div></div>`).join('')||'<div class="mut" style="padding:10px">None</div>';
   const buy=[...rows].filter(r=>r.strength>0).sort((a,b)=>((b.strength||0)*(b.vol_ratio||1))-((a.strength||0)*(a.vol_ratio||1))).slice(0,5);
   const sell=[...rows].filter(r=>r.strength<0).sort((a,b)=>((a.strength||0)*(a.vol_ratio||1))-((b.strength||0)*(b.vol_ratio||1))).slice(0,5);
   $("home-flow").innerHTML=`<div class="box" style="margin:0"><h2><span class="g">🟢 Top 5 Buy Flow</span></h2>${mk(buy,'g')}</div><div class="box" style="margin:0"><h2><span class="r">🔴 Top 5 Sell Flow</span></h2>${mk(sell,'r')}</div>`;
@@ -393,7 +437,7 @@ function renderWL(){
   const q=($("q").value||"").trim().toUpperCase(), sb=$("sort").value;
   let list=(DATA.rows||[]).filter(r=>r.sector!=="INDEX");
   const secs=["ALL",...new Set(list.map(r=>r.sector).filter(Boolean))];
-  $("secPills").innerHTML=secs.slice(0,8).map(s=>`<span class="pill ${SEC===s?'active':''}" onclick="SEC='${s}';LIMIT=50;renderWL()">${s}</span>`).join('');
+  $("secPills").innerHTML=secs.slice(0,8).map(s=>`<span class="pill ${SEC===s?'active':''}" onclick="SEC='${esc(s)}';LIMIT=50;renderWL()">${esc(s)}</span>`).join('');
   if(CAP!=="ALL")list=list.filter(r=>r.cap===CAP);
   if(SEC!=="ALL")list=list.filter(r=>r.sector===SEC);
   if(WLT==="BUY")list=list.filter(r=>r.strength>0);
@@ -403,7 +447,7 @@ function renderWL(){
   else if(WLT==="PIN")list=list.filter(r=>PINS.includes(r.name));
   if(q)list=list.filter(r=>r.name.toUpperCase().includes(q)||(r.sector||"").toUpperCase().includes(q));
   list.sort((a,b)=>sb==="flow"?(Math.abs(b.strength||0)*(b.vol_ratio||1))-(Math.abs(a.strength||0)*(a.vol_ratio||1)):(b[sb]||0)-(a[sb]||0));
-  $("wl-list").innerHTML=list.slice(0,LIMIT).map(r=>`<div class="wl-row ${SYM===r.name?'active':''}" onclick="selSym('${r.name}')"><div><b>${r.name}</b> ${r.spike?'⚡':''}<div class="mut" style="font-size:10px">${r.sector||''} · Vol ${r.vol_ratio||1}x · C:${r.conf??0}</div></div><div style="text-align:right">${cur(r)}${fmt(r.ltp)}</div><div class="${r.pct>=0?'g':'r'}" style="text-align:right">${r.pct>=0?'+':''}${r.pct}%</div></div>`).join('')+(list.length>LIMIT?`<button style="width:100%;padding:8px" onclick="LIMIT+=50;renderWL()">Show More (${list.length-LIMIT})</button>`:'');
+  $("wl-list").innerHTML=list.slice(0,LIMIT).map(r=>`<div class="wl-row ${SYM===r.name?'active':''}" onclick="selSym('${esc(r.name)}')"><div><b>${esc(r.name)}</b> ${r.spike?'⚡':''}<div class="mut" style="font-size:10px">${esc(r.sector||'')} · Vol ${r.vol_ratio||1}x · C:${r.conf??0}</div></div><div style="text-align:right">${cur(r)}${fmt(r.ltp)}</div><div class="${r.pct>=0?'g':'r'}" style="text-align:right">${r.pct>=0?'+':''}${r.pct}%</div></div>`).join('')+(list.length>LIMIT?`<button style="width:100%;padding:8px" onclick="LIMIT+=50;renderWL()">Show More (${list.length-LIMIT})</button>`:'');
 }
 
 function setBM(m){BM=m;["G","L","B"].forEach(x=>$("bm-"+x).classList.toggle("btn-p",x===m));renderBuckets();}
@@ -412,7 +456,7 @@ function buildBK(items,mode,sk){
   const sortL=l=>[...l].sort((a,b)=>sk==="pct_desc"?Math.abs(b.pct||0)-Math.abs(a.pct||0):sk==="pct_asc"?Math.abs(a.pct||0)-Math.abs(b.pct||0):(b[sk]||0)-(a[sk]||0));
   const side=(list,c,ttl)=>`<div class="bgrid">`+BK.map(b=>{
     const sub=sortL(list.filter(r=>b.t(Math.abs(r.pct||0))));
-    return `<div class="box" style="margin:0"><h2><span class="${c}">${ttl} ${b.l}</span><span class="badge">${sub.length}</span></h2>${sub.slice(0,20).map(r=>`<div class="bitem" onclick="selSym('${r.name}')"><div><b>${r.name}</b></div><div class="${c}"><b>${cur(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div></div>`).join('')||'<div class="mut" style="padding:8px">None</div>'}</div>`;
+    return `<div class="box" style="margin:0"><h2><span class="${c}">${ttl} ${b.l}</span><span class="badge">${sub.length}</span></h2>${sub.slice(0,20).map(r=>`<div class="bitem" onclick="selSym('${esc(r.name)}')"><div><b>${esc(r.name)}</b></div><div class="${c}"><b>${cur(r)}${fmt(r.ltp)} (${r.pct>=0?'+':''}${r.pct}%)</b></div></div>`).join('')||'<div class="mut" style="padding:8px">None</div>'}</div>`;
   }).join('')+`</div>`;
   let out="";
   if(mode==="G"||mode==="B")out+=side(items.filter(r=>(r.pct||0)>0),"g","🟢");
@@ -422,10 +466,60 @@ function buildBK(items,mode,sk){
 function renderBuckets(){if(DATA)$("buckets-app").innerHTML=buildBK((DATA.rows||[]).filter(r=>r.sector!=="INDEX"&&r.sector!=="CRYPTO"),BM,$("bsort").value);}
 function renderCrypto(){if(DATA)$("crypto-app").innerHTML=buildBK((DATA.rows||[]).filter(r=>r.sector==="CRYPTO"),CM,$("csort").value);}
 
+/* CORPORATE ACTIONS & BLOCK DEALS */
+function setEvType(t){EVT=t;["ALL","SPLIT","BONUS","DIVIDEND","BLOCK"].forEach(x=>$("evb-"+x).classList.toggle("btn-p",x===t));renderEvents();}
+function setEvEx(ex){EVEX=ex;["ALL","NSE","BSE"].forEach(x=>$("evex-"+x).classList.toggle("active",x===ex));renderEvents();}
+function loadEvents(force){
+  if(CORP&&!force){renderEvents();return;}
+  $("ev-status").textContent="Loading corp_deals.json…";
+  fetch("corp_deals.json?t="+Date.now(),{cache:"no-store"}).then(safeJSON).then(d=>{
+    CORP=d;
+    renderEvents();
+  }).catch(()=>{
+    $("ev-status").textContent="corp_deals.json not generated yet. Run GitHub Actions → Auto Daily Live Market Data once.";
+    $("ev-kpis").innerHTML="";
+    $("ev-body").innerHTML='<div class="box" style="padding:14px" class="mut">No corporate actions or block deals data yet.</div>';
+  });
+}
+function renderEvents(){
+  if(!CORP)return;
+  const actions=CORP.actions||[], deals=CORP.block_deals||[];
+  const q=($("ev-q").value||"").trim().toUpperCase();
+  const fEx=x=>EVEX==="ALL"||x.exchange===EVEX;
+  const fQ=x=>!q||(x.symbol||"").toUpperCase().includes(q)||(x.company||"").toUpperCase().includes(q)||(x.details||"").toUpperCase().includes(q)||(x.client||"").toUpperCase().includes(q);
+  const st=CORP.status||{};
+  $("ev-status").innerHTML=`Updated: <b>${esc(CORP.updated_at||"—")}</b> · NSE Actions: ${esc(st.nse_actions||"—")} · BSE Actions: ${esc(st.bse_actions||"—")} · NSE Deals: ${esc(st.nse_deals||"—")} · BSE Deals: ${esc(st.bse_deals||"—")}`;
+  $("ev-kpis").innerHTML=`
+    <div class="card clk" onclick="setEvType('SPLIT')"><div class="stat-lbl">Splits ↗</div><div class="stat-val" style="color:#c4b5fd">${actions.filter(a=>a.type==="SPLIT"&&fEx(a)).length}</div></div>
+    <div class="card clk" onclick="setEvType('BONUS')"><div class="stat-lbl">Bonus ↗</div><div class="stat-val g">${actions.filter(a=>a.type==="BONUS"&&fEx(a)).length}</div></div>
+    <div class="card clk" onclick="setEvType('DIVIDEND')"><div class="stat-lbl">Dividends ↗</div><div class="stat-val y">${actions.filter(a=>a.type==="DIVIDEND"&&fEx(a)).length}</div></div>
+    <div class="card clk" onclick="setEvType('BLOCK')"><div class="stat-lbl">Block Deals ↗</div><div class="stat-val b">${deals.filter(fEx).length}</div></div>`;
+
+  const tBadge=t=>t==="SPLIT"?'<span class="badge b-split">SPLIT</span>':t==="BONUS"?'<span class="badge b-bonus">BONUS</span>':'<span class="badge b-div">DIVIDEND</span>';
+  const eBadge=e=>`<span class="badge ${e==="BSE"?"b-bse":"b-nse"}">${esc(e)}</span>`;
+
+  let html="";
+  if(EVT!=="BLOCK"){
+    const fa=actions.filter(a=>(EVT==="ALL"||a.type===EVT)&&fEx(a)&&fQ(a));
+    html+=`<div class="box"><h2><span>📋 Splits, Bonus &amp; Dividends</span><span class="badge">${fa.length}</span></h2>
+      <table><thead><tr><th>Ex-Date</th><th>Stock</th><th>Exch</th><th>Type</th><th>Details</th></tr></thead><tbody>`+
+      (fa.slice(0,200).map(a=>`<tr class="clk" onclick="openEvSym('${esc(a.symbol)}','${esc(a.exchange)}')"><td>${esc(a.ex_date)}</td><td><b>${esc(a.symbol)}</b><div class="mut" style="font-size:10px">${esc((a.company||"").slice(0,30))}</div></td><td>${eBadge(a.exchange)}</td><td>${tBadge(a.type)}</td><td class="wrap">${esc(a.details)}</td></tr>`).join("")||'<tr><td colspan="5" class="mut">No matching corporate actions</td></tr>')+
+      `</tbody></table></div>`;
+  }
+  if(EVT==="ALL"||EVT==="BLOCK"){
+    const fd=deals.filter(d=>fEx(d)&&fQ(d));
+    html+=`<div class="box"><h2><span>🏦 Block Deals (NSE &amp; BSE)</span><span class="badge">${fd.length}</span></h2>
+      <table><thead><tr><th>Date</th><th>Stock</th><th>Exch</th><th>Side</th><th>Qty</th><th>Price</th><th>Value (Cr)</th><th>Client</th></tr></thead><tbody>`+
+      (fd.slice(0,200).map(d=>`<tr class="clk" onclick="openEvSym('${esc(d.symbol)}','${esc(d.exchange)}')"><td>${esc(d.date)}</td><td><b>${esc(d.symbol)}</b></td><td>${eBadge(d.exchange)}</td><td class="${d.side==="BUY"?"g":d.side==="SELL"?"r":""}"><b>${esc(d.side)}</b></td><td>${fmtInt(d.qty)}</td><td>₹${fmt(d.price)}</td><td>${d.value_cr?fmt(d.value_cr)+" Cr":"—"}</td><td class="wrap">${esc(d.client||"—")}</td></tr>`).join("")||'<tr><td colspan="8" class="mut">No matching block deals</td></tr>')+
+      `</tbody></table></div>`;
+  }
+  $("ev-body").innerHTML=html;
+}
+
 /* REPLAY SEARCH + DRAW */
 function fillHSym(list,selVal){
   const s=$("h_sym");
-  s.innerHTML=list.length?list.map(n=>`<option value="${n}">${n}</option>`).join(''):'<option value="">No match</option>';
+  s.innerHTML=list.length?list.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join(''):'<option value="">No match</option>';
   if(selVal&&list.includes(selVal))s.value=selVal;
 }
 function filterHSym(){
@@ -534,14 +628,14 @@ function renderJ(){
   let c=0; const pts=[0,...[...TRADES].reverse().map(t=>c+=t.pnl)];
   if(pts.length>1){const mn=Math.min(...pts),mx=Math.max(...pts),sp=Math.max(mx-mn,1);$("j_chart").innerHTML=`<svg viewBox="0 0 600 100" style="width:100%;height:100px"><polyline fill="none" stroke="${net>=0?'#26a69a':'#ef5350'}" stroke-width="2" points="${pts.map((v,i)=>`${i/(pts.length-1)*600},${100-(v-mn)/sp*100}`).join(' ')}"/></svg>`;}
   else $("j_chart").innerHTML='<div class="mut">No trades yet</div>';
-  $("j_rows").innerHTML=TRADES.map((t,i)=>`<tr><td>${t.date}</td><td><b>${t.sym}</b></td><td>${t.side}</td><td>${fmt(t.entry)}</td><td>${fmt(t.exit)}</td><td>${t.qty}</td><td class="${t.pnl>=0?'g':'r'}">₹${fmt(t.pnl)}</td><td>${t.note}</td><td><button onclick="delT(${i})">✕</button></td></tr>`).join('')||'<tr><td colspan="9" class="mut">Empty</td></tr>';
+  $("j_rows").innerHTML=TRADES.map((t,i)=>`<tr><td>${t.date}</td><td><b>${esc(t.sym)}</b></td><td>${t.side}</td><td>${fmt(t.entry)}</td><td>${fmt(t.exit)}</td><td>${t.qty}</td><td class="${t.pnl>=0?'g':'r'}">₹${fmt(t.pnl)}</td><td>${esc(t.note)}</td><td><button onclick="delT(${i})">✕</button></td></tr>`).join('')||'<tr><td colspan="9" class="mut">Empty</td></tr>';
 }
 function exportScannerCSV(){if(!DATA)return;const r=[["Name","Sector","LTP","Pct","Conf"],...(DATA.rows||[]).map(x=>[x.name,x.sector,x.ltp,x.pct,x.conf])];const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([r.map(x=>x.join(",")).join("\n")],{type:"text/csv"}));a.download="vara_scan.csv";a.click();}
 function exportCSV(){const r=[["Date","Sym","Side","Entry","Exit","Qty","PnL","Tag"],...TRADES.map(t=>[t.date,t.sym,t.side,t.entry,t.exit,t.qty,t.pnl,t.note])];const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([r.map(x=>x.join(",")).join("\n")],{type:"text/csv"}));a.download="vara_journal.csv";a.click();}
 
 renderTF();
 tickClock();
-function manualRefresh(){CD=REFRESH_SEC;$("cd").textContent="…";load();}
+function manualRefresh(){CD=REFRESH_SEC;$("cd").textContent="…";load();if(TAB==="events")loadEvents(true);}
 function load(){
   fetch("data.json?t="+Date.now(),{cache:"no-store"}).then(safeJSON).then(d=>{
     DATA=d; $("meta").textContent="Data: "+(d.updated_at||"Live");
