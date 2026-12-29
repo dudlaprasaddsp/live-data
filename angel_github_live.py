@@ -1,9 +1,9 @@
+import io
 import json
 import math
-import io
 from datetime import datetime, timezone, timedelta
-import requests
 import pandas as pd
+import requests
 import yfinance as yf
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -32,29 +32,27 @@ STATIC_ASSETS = {
     "AVAX": ("AVAX-USD", "CRYPTO", ""),
     "LINK": ("LINK-USD", "CRYPTO", ""),
     "DOT": ("DOT-USD", "CRYPTO", ""),
-    "MATIC": ("MATIC-USD", "CRYPTO", ""),
     "SHIB": ("SHIB-USD", "CRYPTO", ""),
     "LTC": ("LTC-USD", "CRYPTO", ""),
     "TRX": ("TRX-USD", "CRYPTO", ""),
-    "UNI": ("UNI-USD", "CRYPTO", ""),
 }
 
 # --- 2. BSE STOCKS (.BO) ---
 BSE_STOCKS = [
     "RELIANCE", "TCS", "HDFCBANK", "ICICIBANK", "INFY", "SBIN", "BHARTIARTL",
     "ITC", "LT", "BAJFINANCE", "HINDUNILVR", "KOTAKBANK", "AXISBANK", "MARUTI",
-    "SUNPHARMA", "TITAN", "ULTRACEMCO", "NTPC", "POWERGRID", "M&M", "TATAMOTORS",
+    "SUNPHARMA", "TITAN", "ULTRACEMCO", "NTPC", "POWERGRID", "M&M",
     "TATASTEEL", "HCLTECH", "WIPRO", "ADANIPORTS", "BAJAJFINSV", "ASIANPAINT",
     "NESTLEIND", "JSWSTEEL", "TECHM", "INDUSINDBK", "BEL", "TRENT", "INDIGO",
     "PGHH", "GILLETTE", "COLPAL", "TIPSMUSIC", "KSOLVES", "BHEL", "HAL",
-    "MAZDOCK", "COCHINSHIP", "RVNL", "IRFC", "ZOMATO", "PAYTM", "NYKAA",
+    "MAZDOCK", "COCHINSHIP", "RVNL", "IRFC", "PAYTM", "NYKAA",
 ]
 
 # Fallback NSE list if NSE CSV download is temporarily blocked
 FALLBACK_NSE = [
     "RELIANCE", "TCS", "HDFCBANK", "ICICIBANK", "INFY", "SBIN", "BHARTIARTL",
     "ITC", "LT", "BAJFINANCE", "HINDUNILVR", "KOTAKBANK", "AXISBANK", "MARUTI",
-    "SUNPHARMA", "TITAN", "ULTRACEMCO", "NTPC", "POWERGRID", "M&M", "TATAMOTORS",
+    "SUNPHARMA", "TITAN", "ULTRACEMCO", "NTPC", "POWERGRID", "M&M",
     "TATASTEEL", "HCLTECH", "WIPRO", "ADANIPORTS", "ADANIENT", "BAJAJFINSV",
     "ASIANPAINT", "JSWSTEEL", "TECHM", "BEL", "TRENT", "HAL", "RVNL", "IRFC",
 ]
@@ -91,15 +89,17 @@ def calc_rsi(closes, period=14):
     if len(closes) < period + 1:
         return 50.0
     delta = closes.diff().dropna()
-    gain = delta.clip(lower=0).rolling(period).mean().iloc[-1]
-    loss = (-delta.clip(upper=0)).rolling(period).mean().iloc[-1]
-    if loss == 0 or math.isnan(loss):
-        return 100.0 if gain > 0 else 50.0
+    gain = float(delta.clip(lower=0).rolling(period).mean().iloc[-1])
+    loss = float((-delta.clip(upper=0)).rolling(period).mean().iloc[-1])
+    if math.isnan(gain) or math.isnan(loss) or loss == 0:
+        return 100.0 if (not math.isnan(gain) and gain > 0) else 50.0
     rs = gain / loss
     return clean_num(100 - (100 / (1 + rs)), 50.0, 1)
 
 
 def build_row(name, sector, cap, df):
+    if df is None or df.empty or "Close" not in df.columns:
+        return None
     df = df.dropna(subset=["Close"])
     if df.empty or len(df) < 2:
         return None
@@ -108,7 +108,7 @@ def build_row(name, sector, cap, df):
     high = df["High"]
     low = df["Low"]
     open_ = df["Open"]
-    vol = df["Volume"] if "Volume" in df.columns else pd.Series([0] * len(df))
+    vol = df["Volume"].fillna(0) if "Volume" in df.columns else pd.Series([0] * len(df))
 
     ltp = clean_num(close.iloc[-1])
     prev = clean_num(close.iloc[-2]) if len(close) >= 2 else ltp
@@ -122,17 +122,17 @@ def build_row(name, sector, cap, df):
     r1 = clean_num((2 * pp) - l_val)
     s1 = clean_num((2 * pp) - h_val)
 
-    avg_vol = float(vol.iloc[:-1].mean()) if len(vol) > 1 else 0.0
-    cur_vol = float(vol.iloc[-1]) if len(vol) > 0 else 0.0
+    avg_vol = clean_num(vol.iloc[:-1].mean(), 0.0, 2) if len(vol) > 1 else 0.0
+    cur_vol = clean_num(vol.iloc[-1], 0.0, 2) if len(vol) > 0 else 0.0
     vol_ratio = clean_num(cur_vol / avg_vol, 1.0, 2) if avg_vol > 0 else 1.0
 
-    tr = (high - low).abs()
-    atr = float(tr.tail(14).mean()) if len(tr) > 0 else 0.0
+    tr = (high - low).abs().dropna()
+    atr = clean_num(tr.tail(14).mean(), 0.0, 4) if len(tr) > 0 else 0.0
     atr_pct = clean_num((atr / ltp) * 100, 0.0, 2) if ltp > 0 else 0.0
 
     rsi = calc_rsi(close)
     vwap_side = "ABOVE" if ltp >= pp else "BELOW"
-    ema20 = float(close.tail(20).mean())
+    ema20 = clean_num(close.tail(20).mean(), ltp)
     ema_trend = "UP" if ltp >= ema20 else "DOWN"
 
     strength = clean_num(pct * (1 + min(vol_ratio, 5) * 0.25), 0.0, 1)
@@ -146,7 +146,8 @@ def build_row(name, sector, cap, df):
     conf = max(0, min(100, int(conf)))
 
     spike = bool(vol_ratio >= 2.0 or abs(pct) >= 4.0)
-    ob_zone = f"{clean_num(min(open_.iloc[-1], close.iloc[-1]))} - {clean_num(max(open_.iloc[-1], close.iloc[-1]))}"
+    open_val = clean_num(open_.iloc[-1], ltp)
+    ob_zone = f"{clean_num(min(open_val, ltp))} - {clean_num(max(open_val, ltp))}"
 
     return {
         "name": name,
@@ -240,4 +241,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-c
