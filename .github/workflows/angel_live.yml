@@ -1,52 +1,490 @@
-name: Auto Daily Live Market Data
+import html
+import io
+import json
+import math
+import os
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import pandas as pd
+import requests
+import yfinance as yf
 
-on:
-  workflow_dispatch:
-  schedule:
-    # Mon-Fri: Every 5 mins during NSE market hours (8:30 AM – 4:25 PM IST)
-    - cron: "*/5 3-10 * * 1-5"
-    # Daily (including Sat/Sun): Morning & Evening update (9:30 AM & 6:30 PM IST)
-    - cron: "0 4,13 * * *"
+IST = timezone(timedelta(hours=5, minutes=30))
+DATA_FILE = Path("data.json")
+W52_FILE = Path("levels_52w.json")
+STATE_FILE = Path("alert_state.json")
 
-permissions:
-  contents: write
+# Avoid SQLite cache lock warnings under parallel threads
+try:
+    yf.set_tz_cache_location("/tmp/yf_tz_cache")
+except Exception:
+    pass
 
-concurrency:
-  group: live-data-update
-  cancel-in-progress: true
+# --- 1. INDICES, GLOBAL, COMMODITIES, FOREX, CRYPTO ---
+STATIC_ASSETS = {
+    "Nifty 50": ("^NSEI", "INDEX", "", "INDEX"),
+    "Nifty Bank": ("^NSEBANK", "INDEX", "", "INDEX"),
+    "SENSEX": ("^BSESN", "INDEX", "", "INDEX"),
+    "S&P 500": ("^GSPC", "GLOBAL", "", "GLOBAL"),
+    "NASDAQ": ("^IXIC", "GLOBAL", "", "GLOBAL"),
+    "Dow Jones": ("^DJI", "GLOBAL", "", "GLOBAL"),
+    "Gold": ("GC=F", "COMMODITY", "", "COMMODITY"),
+    "Crude Oil": ("CL=F", "COMMODITY", "", "COMMODITY"),
+    "USD/INR": ("INR=X", "FOREX", "", "FOREX"),
+    "BTC": ("BTC-USD", "CRYPTO", "", "CRYPTO"),
+    "ETH": ("ETH-USD", "CRYPTO", "", "CRYPTO"),
+    "SOL": ("SOL-USD", "CRYPTO", "", "CRYPTO"),
+    "BNB": ("BNB-USD", "CRYPTO", "", "CRYPTO"),
+    "XRP": ("XRP-USD", "CRYPTO", "", "CRYPTO"),
+    "DOGE": ("DOGE-USD", "CRYPTO", "", "CRYPTO"),
+    "ADA": ("ADA-USD", "CRYPTO", "", "CRYPTO"),
+    "AVAX": ("AVAX-USD", "CRYPTO", "", "CRYPTO"),
+    "LINK": ("LINK-USD", "CRYPTO", "", "CRYPTO"),
+    "DOT": ("DOT-USD", "CRYPTO", "", "CRYPTO"),
+    "SHIB": ("SHIB-USD", "CRYPTO", "", "CRYPTO"),
+    "LTC": ("LTC-USD", "CRYPTO", "", "CRYPTO"),
+    "TRX": ("TRX-USD", "CRYPTO", "", "CRYPTO"),
+}
 
-jobs:
-  update-live:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+# --- 2. CURATED BSE STOCKS (.BO) ---
+BSE_STOCKS = [
+    "RELIANCE", "TCS", "HDFCBANK", "ICICIBANK", "INFY", "SBIN", "BHARTIARTL",
+    "ITC", "LT", "BAJFINANCE", "HINDUNILVR", "KOTAKBANK", "AXISBANK", "MARUTI",
+    "SUNPHARMA", "TITAN", "ULTRACEMCO", "NTPC", "POWERGRID", "M&M",
+    "TATASTEEL", "HCLTECH", "WIPRO", "ADANIPORTS", "BAJAJFINSV", "ASIANPAINT",
+    "NESTLEIND", "JSWSTEEL", "TECHM", "INDUSINDBK", "BEL", "TRENT", "INDIGO",
+    "PGHH", "GILLETTE", "COLPAL", "TIPSMUSIC", "KSOLVES", "BHEL", "HAL",
+    "MAZDOCK", "COCHINSHIP", "RVNL", "IRFC", "PAYTM", "NYKAA",
+]
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
+FALLBACK_NSE = [
+    "RELIANCE", "TCS", "HDFCBANK", "ICICIBANK", "INFY", "SBIN", "BHARTIARTL",
+    "ITC", "LT", "BAJFINANCE", "HINDUNILVR", "KOTAKBANK", "AXISBANK", "MARUTI",
+    "SUNPHARMA", "TITAN", "ULTRACEMCO", "NTPC", "POWERGRID", "M&M",
+    "TATASTEEL", "HCLTECH", "WIPRO", "ADANIPORTS", "ADANIENT", "BAJAJFINSV",
+    "ASIANPAINT", "JSWSTEEL", "TECHM", "BEL", "TRENT", "HAL", "RVNL", "IRFC",
+]
 
-      - name: Install dependencies
-        run: |
-          pip install --upgrade pip
-          pip install yfinance pandas requests
-          pip install "git+https://github.com/RuchiTanmay/bseindia.git" || true
+LARGE_CAP_SET = {
+    "RELIANCE", "TCS", "HDFCBANK", "ICICIBANK", "INFY", "SBIN", "BHARTIARTL",
+    "ITC", "LT", "BAJFINANCE", "HINDUNILVR", "KOTAKBANK", "AXISBANK", "MARUTI",
+    "SUNPHARMA", "TITAN", "ULTRACEMCO", "NTPC", "POWERGRID", "M&M", "TATASTEEL",
+    "HCLTECH", "WIPRO", "ADANIPORTS", "ADANIENT", "BAJAJFINSV", "ASIANPAINT",
+    "NESTLEIND", "JSWSTEEL", "TECHM", "INDUSINDBK", "BEL", "TRENT", "INDIGO",
+    "HAL", "COALINDIA", "ONGC", "DRREDDY", "CIPLA", "EICHERMOT", "TATACONSUM",
+    "GRASIM", "HINDALCO", "BPCL", "DIVISLAB", "APOLLOHOSP", "HEROMOTOCO",
+    "SBILIFE", "HDFCLIFE", "BAJAJ-AUTO", "SHRIRAMFIN", "DMART", "IOC", "PFC", "RECLTD",
+}
 
-      - name: Run live market script
-        run: python angel_github_live.py
+MID_CAP_SET = {
+    "BHEL", "MAZDOCK", "COCHINSHIP", "RVNL", "IRFC", "PAYTM", "NYKAA", "DIXON",
+    "PERSISTENT", "COFORGE", "MPHASIS", "LTIM", "VOLTAS", "HAVELLS", "CUMMINSIND",
+    "ASHOKLEY", "TVSMOTOR", "BHARATFORG", "CANBK", "BANKBARODA", "PNB", "IDFCFIRSTB",
+    "FEDERALBNK", "AUROPHARMA", "LUPIN", "TORNTPHARM", "BIOCON", "COLPAL", "PGHH",
+    "GODREJCP", "MARICO", "DABUR", "JINDALSTEL", "SAIL", "NMDC", "VEDL", "GAIL",
+    "TATAPOWER", "JSWENERGY", "NHPC", "SJVN", "IRCTC", "CONCOR", "POLYCAB", "PIIND",
+    "SRF", "DEEPAKNTR", "DLF", "GODREJPROP", "OBEROIRLTY", "PREMEXPLN", "TIPSMUSIC",
+}
 
-      - name: Fetch NSE & BSE splits, bonus, dividends & block deals
-        run: python fetch_corp_deals.py || true
+# Sector group map for Heatmap (separate from exchange 'sector')
+INDUSTRY_MAP = {
+    "HDFCBANK": "BANK", "ICICIBANK": "BANK", "SBIN": "BANK", "KOTAKBANK": "BANK",
+    "AXISBANK": "BANK", "INDUSINDBK": "BANK", "CANBK": "BANK", "BANKBARODA": "BANK",
+    "PNB": "BANK", "IDFCFIRSTB": "BANK", "FEDERALBNK": "BANK", "BANDHANBNK": "BANK",
+    "TCS": "IT", "INFY": "IT", "HCLTECH": "IT", "WIPRO": "IT", "TECHM": "IT",
+    "LTIM": "IT", "PERSISTENT": "IT", "COFORGE": "IT", "MPHASIS": "IT", "KSOLVES": "IT",
+    "MARUTI": "AUTO", "M&M": "AUTO", "EICHERMOT": "AUTO", "BAJAJ-AUTO": "AUTO",
+    "HEROMOTOCO": "AUTO", "TVSMOTOR": "AUTO", "ASHOKLEY": "AUTO", "BHARATFORG": "AUTO",
+    "SUNPHARMA": "PHARMA", "DRREDDY": "PHARMA", "CIPLA": "PHARMA", "DIVISLAB": "PHARMA",
+    "AUROPHARMA": "PHARMA", "LUPIN": "PHARMA", "TORNTPHARM": "PHARMA", "BIOCON": "PHARMA",
+    "APOLLOHOSP": "PHARMA",
+    "RELIANCE": "ENERGY", "ONGC": "ENERGY", "BPCL": "ENERGY", "IOC": "ENERGY",
+    "COALINDIA": "ENERGY", "GAIL": "ENERGY",
+    "NTPC": "POWER", "POWERGRID": "POWER", "TATAPOWER": "POWER", "JSWENERGY": "POWER",
+    "NHPC": "POWER", "SJVN": "POWER", "ADANIGREEN": "POWER", "ADANIPOWER": "POWER",
+    "TATASTEEL": "METAL", "JSWSTEEL": "METAL", "HINDALCO": "METAL", "JINDALSTEL": "METAL",
+    "SAIL": "METAL", "NMDC": "METAL", "VEDL": "METAL",
+    "ITC": "FMCG", "HINDUNILVR": "FMCG", "NESTLEIND": "FMCG", "TATACONSUM": "FMCG",
+    "COLPAL": "FMCG", "PGHH": "FMCG", "GILLETTE": "FMCG", "GODREJCP": "FMCG",
+    "MARICO": "FMCG", "DABUR": "FMCG", "BRITANNIA": "FMCG",
+    "BAJFINANCE": "FINANCE", "BAJAJFINSV": "FINANCE", "SBILIFE": "FINANCE",
+    "HDFCLIFE": "FINANCE", "SHRIRAMFIN": "FINANCE", "PFC": "FINANCE", "RECLTD": "FINANCE",
+    "IRFC": "FINANCE", "PAYTM": "FINANCE", "JIOFIN": "FINANCE",
+    "LT": "INFRA", "ULTRACEMCO": "INFRA", "GRASIM": "INFRA", "ADANIPORTS": "INFRA",
+    "ADANIENT": "INFRA", "RVNL": "INFRA", "IRCTC": "INFRA", "CONCOR": "INFRA",
+    "INDIGO": "INFRA", "CUMMINSIND": "INFRA", "BHEL": "INFRA",
+    "BEL": "DEFENCE", "HAL": "DEFENCE", "MAZDOCK": "DEFENCE", "COCHINSHIP": "DEFENCE",
+    "PREMEXPLN": "DEFENCE", "BDL": "DEFENCE", "PARAS": "DEFENCE",
+    "ASIANPAINT": "CONSUMER", "TITAN": "CONSUMER", "TRENT": "CONSUMER", "DMART": "CONSUMER",
+    "NYKAA": "CONSUMER", "DIXON": "CONSUMER", "VOLTAS": "CONSUMER", "HAVELLS": "CONSUMER",
+    "POLYCAB": "CONSUMER", "TIPSMUSIC": "CONSUMER",
+    "BHARTIARTL": "TELECOM", "IDEA": "TELECOM", "INDUSTOWER": "TELECOM",
+    "DLF": "REALTY", "GODREJPROP": "REALTY", "OBEROIRLTY": "REALTY",
+    "PIIND": "CHEMICAL", "SRF": "CHEMICAL", "DEEPAKNTR": "CHEMICAL",
+}
 
-      - name: Commit and push JSON files
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.json
-          [ -f corp_deals.json ] && git add corp_deals.json || true
-          if ! git diff --cached --quiet; then
-            git commit -m "Auto daily live data & corporate deals update"
-            git pull --rebase --autostash origin main
-            git push origin main
-          fi
+
+def clean_num(val, default=0.0, ndigits=2):
+    try:
+        f = float(val)
+        if math.isnan(f) or math.isinf(f):
+            return default
+        return round(f, ndigits)
+    except Exception:
+        return default
+
+
+def col_series(df, col):
+    if col not in df.columns:
+        return None
+    s = df[col]
+    if isinstance(s, pd.DataFrame):
+        return s.iloc[:, 0]
+    return s
+
+
+def extract_df(data, ticker):
+    if data is None or data.empty:
+        return None
+    if isinstance(data.columns, pd.MultiIndex):
+        if ticker in data.columns.get_level_values(0):
+            return data[ticker]
+        if ticker in data.columns.get_level_values(-1):
+            return data.xs(ticker, axis=1, level=-1)
+        return None
+    return data
+
+
+def get_nse_symbols():
+    url = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        r = requests.get(url, headers=headers, timeout=15)
+        if r.status_code == 200 and "SYMBOL" in r.text:
+            df = pd.read_csv(io.StringIO(r.text))
+            syms = [str(s).strip() for s in df["SYMBOL"].dropna().tolist() if str(s).strip()]
+            if syms:
+                return syms
+    except Exception:
+        pass
+    return FALLBACK_NSE
+
+
+def calc_rsi_wilder(closes, period=14):
+    if len(closes) < period + 1:
+        return 50.0
+    delta = closes.diff().dropna()
+    gain = delta.clip(lower=0).ewm(alpha=1 / period, min_periods=period, adjust=False).mean().iloc[-1]
+    loss = (-delta.clip(upper=0)).ewm(alpha=1 / period, min_periods=period, adjust=False).mean().iloc[-1]
+    g = clean_num(gain, 0.0, 6)
+    l = clean_num(loss, 0.0, 6)
+    if l == 0:
+        return 100.0 if g > 0 else 50.0
+    return clean_num(100 - (100 / (1 + g / l)), 50.0, 1)
+
+
+def load_json(path, default):
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return default
+
+
+def load_or_update_52w(meta_list, today_str):
+    cached = load_json(W52_FILE, {})
+    if cached.get("date") == today_str and cached.get("levels"):
+        print(f"Using cached 52W levels ({len(cached['levels'])} symbols) for {today_str}")
+        return cached["levels"]
+
+    print(f"Refreshing 52W High/Low cache for {today_str}...")
+    levels = dict(cached.get("levels") or {})
+    chunk_size = 200
+    for i in range(0, len(meta_list), chunk_size):
+        chunk = meta_list[i : i + chunk_size]
+        tickers = [x[0] for x in chunk]
+        try:
+            data = yf.download(
+                tickers,
+                period="1y",
+                interval="1d",
+                group_by="ticker",
+                progress=False,
+                threads=True,
+                auto_adjust=False,
+            )
+            for ticker, name, _sector, _cap, _grp in chunk:
+                try:
+                    df = extract_df(data, ticker)
+                    if df is None or df.empty:
+                        continue
+                    h_s = col_series(df, "High")
+                    l_s = col_series(df, "Low")
+                    c_s = col_series(df, "Close")
+                    if c_s is None:
+                        continue
+                    h_val = h_s.dropna().max() if h_s is not None and not h_s.dropna().empty else c_s.dropna().max()
+                    l_val = l_s.dropna().min() if l_s is not None and not l_s.dropna().empty else c_s.dropna().min()
+                    h52 = clean_num(h_val, 0.0, 2)
+                    l52 = clean_num(l_val, 0.0, 2)
+                    if h52 > 0 and l52 > 0:
+                        levels[name] = {"h52": h52, "l52": l52}
+                except Exception:
+                    continue
+        except Exception:
+            continue
+
+    if levels:
+        W52_FILE.write_text(
+            json.dumps({"date": today_str, "levels": levels}, separators=(",", ":"), allow_nan=False),
+            encoding="utf-8",
+        )
+        print(f"Saved 52W cache: {len(levels)} symbols")
+    return levels
+
+
+def build_row(name, sector, cap, group, df, w52_map):
+    if df is None or df.empty:
+        return None
+    close_s = col_series(df, "Close")
+    high_s = col_series(df, "High")
+    low_s = col_series(df, "Low")
+    open_s = col_series(df, "Open")
+    vol_s = col_series(df, "Volume")
+    if close_s is None or high_s is None or low_s is None or open_s is None:
+        return None
+
+    clean_df = pd.DataFrame({
+        "Close": pd.to_numeric(close_s, errors="coerce"),
+        "High": pd.to_numeric(high_s, errors="coerce"),
+        "Low": pd.to_numeric(low_s, errors="coerce"),
+        "Open": pd.to_numeric(open_s, errors="coerce"),
+        "Volume": pd.to_numeric(vol_s, errors="coerce").fillna(0) if vol_s is not None else 0,
+    }).dropna(subset=["Close"])
+
+    if clean_df.empty or len(clean_df) < 2:
+        return None
+
+    close = clean_df["Close"]
+    high = clean_df["High"].fillna(close)
+    low = clean_df["Low"].fillna(close)
+    open_ = clean_df["Open"].fillna(close)
+    vol = clean_df["Volume"]
+
+    ltp = clean_num(close.iloc[-1])
+    prev = clean_num(close.iloc[-2])
+    if ltp <= 0 or prev <= 0:
+        return None
+
+    try:
+        idx_last = clean_df.index[-1]
+        day_d = idx_last.strftime("%Y-%m-%d")
+    except Exception:
+        day_d = datetime.now(IST).strftime("%Y-%m-%d")
+
+    pct = clean_num(((ltp - prev) / prev) * 100, 0.0, 2)
+    h_val = clean_num(high.iloc[-1], ltp)
+    l_val = clean_num(low.iloc[-1], ltp)
+    o_val = clean_num(open_.iloc[-1], ltp)
+    cur_vol = clean_num(vol.iloc[-1], 0.0, 0)
+
+    # Pivots from previous completed session for realistic intraday R1/PP/S1
+    ph = clean_num(high.iloc[-2], prev)
+    pl = clean_num(low.iloc[-2], prev)
+    pp = clean_num((ph + pl + prev) / 3.0)
+    r1 = clean_num((2 * pp) - pl)
+    s1 = clean_num((2 * pp) - ph)
+
+    avg_vol = clean_num(vol.iloc[-21:-1].mean(), 0.0, 2) if len(vol) > 2 else 0.0
+    vol_ratio = clean_num(cur_vol / avg_vol, 1.0, 2) if avg_vol > 0 else 1.0
+
+    tr = (high - low).abs().dropna()
+    atr = clean_num(tr.tail(14).mean(), 0.0, 4) if len(tr) > 0 else 0.0
+    atr_pct = clean_num((atr / ltp) * 100, 0.0, 2) if ltp > 0 else 0.0
+
+    rsi = calc_rsi_wilder(close, 14)
+    vwap_side = "ABOVE" if ltp >= pp else "BELOW"
+
+    ema20_s = close.ewm(span=20, adjust=False).mean()
+    ema50_s = close.ewm(span=50, adjust=False).mean()
+    ema20 = clean_num(ema20_s.iloc[-1], ltp)
+    ema50 = clean_num(ema50_s.iloc[-1], ltp)
+
+    ema_cross = ""
+    if len(close) >= 50:
+        ema_trend = "UP" if ema20 >= ema50 else "DOWN"
+        if ema20_s.iloc[-2] <= ema50_s.iloc[-2] and ema20_s.iloc[-1] > ema50_s.iloc[-1]:
+            ema_cross = "BULL"
+        elif ema20_s.iloc[-2] >= ema50_s.iloc[-2] and ema20_s.iloc[-1] < ema50_s.iloc[-1]:
+            ema_cross = "BEAR"
+    else:
+        ema_trend = "UP" if ltp >= ema20 else "DOWN"
+
+    # 52W High / Low (prefer daily cache, fallback to 3mo window)
+    w = w52_map.get(name) or {}
+    h52 = max(clean_num(w.get("h52"), 0.0), clean_num(high.max(), ltp))
+    raw_l52 = clean_num(w.get("l52"), 0.0)
+    l52 = min(raw_l52, clean_num(low.min(), ltp)) if raw_l52 > 0 else clean_num(low.min(), ltp)
+    near_h52 = bool(h52 > 0 and ltp >= h52 * 0.97)
+    near_l52 = bool(l52 > 0 and ltp <= l52 * 1.03)
+    is_52w_high = bool(h52 > 0 and ltp >= h52)
+    is_52w_low = bool(l52 > 0 and ltp <= l52)
+
+    strength = clean_num(pct * (1 + min(vol_ratio, 5) * 0.25), 0.0, 1)
+    conf = 50
+    if abs(pct) >= 1.5:
+        conf += 15
+    if vol_ratio >= 1.5:
+        conf += 15
+    if (pct > 0 and rsi > 55 and vwap_side == "ABOVE") or (pct < 0 and rsi < 45 and vwap_side == "BELOW"):
+        conf += 15
+    if (pct > 0 and ema_trend == "UP") or (pct < 0 and ema_trend == "DOWN"):
+        conf += 5
+    conf = max(0, min(100, int(conf)))
+
+    spike = bool(vol_ratio >= 2.0 or abs(pct) >= 4.0)
+    ob_zone = f"{clean_num(min(o_val, ltp))} - {clean_num(max(o_val, ltp))}"
+
+    return {
+        "name": name,
+        "sector": sector,
+        "group": group,
+        "cap": cap,
+        "ltp": ltp,
+        "pct": pct,
+        "day_d": day_d,
+        "day_o": o_val,
+        "day_h": h_val,
+        "day_l": l_val,
+        "day_v": int(cur_vol),
+        "strength": strength,
+        "conf": conf,
+        "vol_ratio": vol_ratio,
+        "atr_pct": atr_pct,
+        "rsi": rsi,
+        "vwap_side": vwap_side,
+        "ema_trend": ema_trend,
+        "ema_cross": ema_cross,
+        "h52": h52,
+        "l52": l52,
+        "near_h52": near_h52,
+        "near_l52": near_l52,
+        "is_52w_high": is_52w_high,
+        "is_52w_low": is_52w_low,
+        "ob_zone": ob_zone,
+        "s1": s1,
+        "pp": pp,
+        "r1": r1,
+        "spike": spike,
+    }
+
+
+def fetch_batch(ticker_meta, w52_map, chunk_size=150):
+    rows = []
+    for i in range(0, len(ticker_meta), chunk_size):
+        chunk = ticker_meta[i : i + chunk_size]
+        tickers = [x[0] for x in chunk]
+        try:
+            data = yf.download(
+                tickers,
+                period="3mo",
+                interval="1d",
+                group_by="ticker",
+                progress=False,
+                threads=True,
+                auto_adjust=False,
+            )
+            if data is None or data.empty:
+                continue
+            for ticker, name, sector, cap, grp in chunk:
+                try:
+                    df = extract_df(data, ticker)
+                    row = build_row(name, sector, cap, grp, df, w52_map)
+                    if row:
+                        rows.append(row)
+                except Exception:
+                    continue
+        except Exception:
+            continue
+    return rows
+
+
+def send_telegram(token, chat_id, text):
+    if not token or not chat_id or not text.strip():
+        return False
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    try:
+        r = requests.post(
+            url,
+            json={
+                "chat_id": chat_id,
+                "text": text[:3900],
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            },
+            timeout=15,
+        )
+        if r.status_code == 200:
+            return True
+        print(f"Telegram send failed: HTTP {r.status_code}")
+    except Exception as e:
+        print(f"Telegram error: {type(e).__name__}")
+    return False
+
+
+def dispatch_live_alerts(rows, today_str, now_ist):
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        print("Telegram secrets not set; skipping live alerts")
+        return
+
+    state = load_json(STATE_FILE, {})
+    live_state = state.get("live") or {}
+    sent = set(live_state.get("sent") or []) if live_state.get("date") == today_str else set()
+
+    eq = [r for r in rows if r["sector"] in ("NSE", "BSE")]
+    new_keys = []
+    lines = []
+
+    hc_spikes = sorted(
+        [r for r in eq if r["conf"] >= 75 and r["spike"] and f"HC:{r['name']}" not in sent],
+        key=lambda x: abs(x["pct"]) * x["vol_ratio"],
+        reverse=True,
+    )[:6]
+    if hc_spikes:
+        lines.append("🔥 <b>High-Confidence Spikes (≥75)</b>")
+        for r in hc_spikes:
+            lines.append(f"• {html.escape(r['name'])} ({r['sector']}): ₹{r['ltp']} ({r['pct']:+.2f}%) · {r['vol_ratio']}x")
+            new_keys.append(f"HC:{r['name']}")
+
+    r1_brk = sorted(
+        [r for r in eq if r["r1"] > 0 and r["ltp"] > r["r1"] and r["vol_ratio"] >= 1.8 and f"R1:{r['name']}" not in sent],
+        key=lambda x: x["vol_ratio"],
+        reverse=True,
+    )[:5]
+    if r1_brk:
+        lines.append("\n🚀 <b>R1 Breakouts</b>")
+        for r in r1_brk:
+            lines.append(f"• {html.escape(r['name'])}: ₹{r['ltp']} &gt; R1 ₹{r['r1']} ({r['vol_ratio']}x)")
+            new_keys.append(f"R1:{r['name']}")
+
+    s1_brk = sorted(
+        [r for r in eq if r["s1"] > 0 and r["ltp"] < r["s1"] and r["vol_ratio"] >= 1.8 and f"S1:{r['name']}" not in sent],
+        key=lambda x: x["vol_ratio"],
+        reverse=True,
+    )[:5]
+    if s1_brk:
+        lines.append("\n🔻 <b>S1 Breakdowns</b>")
+        for r in s1_brk:
+            lines.append(f"• {html.escape(r['name'])}: ₹{r['ltp']} &lt; S1 ₹{r['s1']} ({r['vol_ratio']}x)")
+            new_keys.append(f"S1:{r['name']}")
+
+    crosses = [r for r in eq if r["ema_cross"] and r["vol_ratio"] >= 1.2 and f"X:{r['ema_cross']}:{r['name']}" not in sent][:6]
+    if crosses:
+        lines.append("\n✨ <b>EMA 20/50 Crossovers</b>")
+        for r in crosses:
+            icon = "🟢 Golden" if r["ema_cross"] == "BULL" else "🔴 Death"
+            lines.append(f"• {icon}: {html.escape(r['name'])} ₹
