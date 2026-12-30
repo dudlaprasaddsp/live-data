@@ -6,8 +6,8 @@ on:
     # Mon-Fri: Every 5 mins (off-minute slots), 9:03 AM – 3:58 PM IST
     - cron: "3-58/5 9-15 * * 1-5"
       timezone: "Asia/Kolkata"
-    # Daily morning & evening sync (avoids :00 congestion)
-    - cron: "7 9,18 * * *"
+    # Daily morning, post-close & evening sync (avoids :00 congestion)
+    - cron: "7 9,16,18 * * *"
       timezone: "Asia/Kolkata"
 
 permissions:
@@ -36,7 +36,7 @@ jobs:
           pip install yfinance pandas requests
           pip install "git+https://github.com/RuchiTanmay/bseindia.git" || true
 
-      - name: Run live market script (52W, EMA cross, Telegram alerts)
+      - name: Run live market script
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -46,18 +46,71 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python fetch_corp_deals.py || true
+        run: |
+          if [ -f fetch_corp_deals.py ]; then
+            python fetch_corp_deals.py || true
+          fi
 
-      - name: Commit and push updated JSON files
+      - name: Fetch fundamentals & daily NSE delivery %
+        run: |
+          if [ -f fetch_fundamentals.py ]; then
+            python fetch_fundamentals.py || true
+          fi
+
+      - name: Append today's daily bar to history/
+        run: |
+          if [ -f update_history_inc.py ]; then
+            python update_history_inc.py || true
+          fi
+
+      - name: Commit and push updated JSON files (conflict-free)
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.json
-          for f in corp_deals.json levels_52w.json alerts_state.json; do
-            [ -f "$f" ] && git add "$f" || true
+
+          rm -rf /tmp/vara_out /tmp/vara_hist && mkdir -p /tmp/vara_out
+          for f in data.json corp_deals.json levels_52w.json alerts_state.json fundamentals.json; do
+            [ -f "$f" ] && cp "$f" /tmp/vara_out/ || true
           done
-          if ! git diff --cached --quiet; then
-            git commit -m "Auto update: live data, 52W, FII/DII & deals"
-            git pull --rebase --autostash origin main
-            git push origin main
+          if [ -d history ] && [ -n "$(git status --porcelain history)" ]; then
+            cp -r history /tmp/vara_hist
           fi
+
+          pushed=0
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+
+            if [ -n "$(ls -A /tmp/vara_out 2>/dev/null)" ]; then
+              cp -f /tmp/vara_out/* .
+            fi
+            if [ -d /tmp/vara_hist ]; then
+              mkdir -p history
+              cp -rf /tmp/vara_hist/. history/
+            fi
+
+            for f in data.json corp_deals.json levels_52w.json alerts_state.json fundamentals.json; do
+              [ -f "$f" ] && git add "$f" || true
+            done
+            if [ -d /tmp/vara_hist ]; then
+              git add history
+            fi
+
+            if git diff --cached --quiet; then
+              echo "No changes to commit."
+              pushed=1
+              break
+            fi
+
+            git commit -m "Auto update: live data, 52W, FII/DII & deals"
+            if git push origin main; then
+              echo "Pushed cleanly on attempt $attempt"
+              pushed=1
+              break
+            fi
+
+            echo "Push rejected on attempt $attempt, retrying..."
+            sleep 3
+          done
+
+          [ "$pushed" -eq 1 ] || { echo "Failed to push after 3 attempts"; exit 1; }
