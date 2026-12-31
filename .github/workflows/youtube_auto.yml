@@ -37,12 +37,19 @@ jobs:
             echo "ERROR: generate_and_upload.py is missing"
             exit 1
           fi
+          missing=""
           for var in YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN; do
             if [ -z "${!var}" ]; then
-              echo "ERROR: Missing secret: $var"
-              exit 1
+              missing="$missing $var"
             fi
           done
+          if [ -n "$missing" ]; then
+            echo "::warning::Missing YouTube secrets:$missing — videos will be built as downloadable Artifacts instead of uploading to YouTube."
+            echo "### YouTube Upload Skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "Missing secrets:\`$missing\`. Add them in **Settings → Secrets and variables → Actions → Repository secrets**." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "All 3 YouTube secrets are present."
+          fi
 
       - name: Install FFmpeg and fonts
         run: |
@@ -57,7 +64,7 @@ jobs:
           fi
           pip install edge-tts yfinance pandas requests pillow google-api-python-client google-auth google-auth-oauthlib google-auth-httplib2
 
-      - name: Make video and upload to YouTube
+      - name: Build videos (and upload to YouTube if secrets are set)
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
@@ -68,6 +75,17 @@ jobs:
           YT_PRIVACY: "public"
           PYTHONUNBUFFERED: "1"
         run: python generate_and_upload.py
+
+      - name: Upload built videos as downloadable artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vara-daily-videos
+          path: |
+            build_output/short.mp4
+            build_output/long_episode.mp4
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Save episode_index.json (conflict-free)
         if: success()
