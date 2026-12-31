@@ -1,0 +1,98 @@
+name: Auto Daily YouTube Market Video
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 13:33 UTC = 7:03 PM IST every day
+    - cron: "33 13 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: youtube-auto-upload
+  cancel-in-progress: false
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check script and YouTube secrets
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: |
+          if [ ! -f generate_and_upload.py ]; then
+            echo "ERROR: generate_and_upload.py is missing"
+            exit 1
+          fi
+          for var in YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN; do
+            if [ -z "${!var}" ]; then
+              echo "ERROR: Missing secret: $var"
+              exit 1
+            fi
+          done
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt || true
+          fi
+          pip install edge-tts yfinance pandas requests pillow google-api-python-client google-auth google-auth-oauthlib google-auth-httplib2
+
+      - name: Make video and upload to YouTube
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_SLOT: "evening"
+          YT_PRIVACY: "public"
+          PYTHONUNBUFFERED: "1"
+        run: python generate_and_upload.py
+
+      - name: Save episode_index.json (conflict-free)
+        if: success()
+        run: |
+          if [ ! -f episode_index.json ]; then
+            exit 0
+          fi
+          cp episode_index.json /tmp/episode_index.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            cp -f /tmp/episode_index.json episode_index.json
+            git add episode_index.json
+            if git diff --cached --quiet; then
+              echo "episode_index.json unchanged."
+              exit 0
+            fi
+            git commit -m "Update episode_index.json"
+            if git push origin main; then
+              echo "Saved episode_index.json on attempt $attempt"
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
