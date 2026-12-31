@@ -1,6 +1,8 @@
 import asyncio
 import datetime
+import html
 import json
+import math
 import os
 import subprocess
 import textwrap
@@ -16,6 +18,7 @@ from googleapiclient.http import MediaFileUpload
 from PIL import Image, ImageDraw, ImageFont
 
 # ---------------- CONFIG ----------------
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 OUT_DIR = Path("build_output")
 OUT_DIR.mkdir(exist_ok=True)
 INDEX_FILE = Path("episode_index.json")
@@ -185,27 +188,22 @@ CRYPTO_KEYS = ["Bitcoin", "Ethereum", "Solana", "BNB", "XRP", "Dogecoin"]
 OB_KEYS = ["Nifty 50", "Sensex", "Nifty Bank", "S&P 500", "USD/INR", "Bitcoin"]
 
 TICKERS = {
-    # India
     "Nifty 50": "^NSEI",
     "Sensex": "^BSESN",
     "Nifty Bank": "^NSEBANK",
-    # United States
     "S&P 500": "^GSPC",
     "Nasdaq": "^IXIC",
     "Dow Jones": "^DJI",
-    # Europe & Asia
     "FTSE 100": "^FTSE",
     "DAX": "^GDAXI",
     "Nikkei 225": "^N225",
     "Hang Seng": "^HSI",
-    # Foreign Exchange
     "USD/INR": "INR=X",
     "EUR/INR": "EURINR=X",
     "GBP/INR": "GBPINR=X",
     "EUR/USD": "EURUSD=X",
     "USD/JPY": "JPY=X",
     "US Dollar Index": "DX-Y.NYB",
-    # Crypto (24/7 Markets)
     "Bitcoin": "BTC-USD",
     "Ethereum": "ETH-USD",
     "Solana": "SOL-USD",
@@ -247,17 +245,26 @@ def make_voice(text, out_path):
         comm = edge_tts.Communicate(text, VOICE, rate=VOICE_RATE)
         await comm.save(str(out_path))
 
-    asyncio.run(_run())
+    last_err = None
+    for _ in range(3):
+        try:
+            asyncio.run(_run())
+            if Path(out_path).exists() and Path(out_path).stat().st_size > 0:
+                return
+        except Exception as e:
+            last_err = e
+    raise RuntimeError(f"TTS generation failed: {last_err}")
 
 
 def render_mp4(img_path, audio_path, out_mp4):
     cmd = [
         "ffmpeg", "-y",
-        "-loop", "1", "-i", str(img_path),
+        "-loop", "1", "-framerate", "30", "-i", str(img_path),
         "-i", str(audio_path),
-        "-c:v", "libx264", "-tune", "stillimage",
-        "-c:a", "aac", "-b:a", "128k",
+        "-c:v", "libx264", "-tune", "stillimage", "-r", "30",
+        "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
         "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
         "-shortest",
         str(out_mp4),
     ]
@@ -273,6 +280,7 @@ def concat_mp4s(mp4_list, out_mp4):
         "ffmpeg", "-y",
         "-f", "concat", "-safe", "0", "-i", str(concat_file),
         "-c", "copy",
+        "-movflags", "+faststart",
         str(out_mp4),
     ]
     subprocess.run(cmd, check=True)
@@ -295,10 +303,11 @@ def find_order_blocks(df, impulse_mult=1.5):
         prev_high, prev_low = float(df["High"].iloc[i - 1]), float(df["Low"].iloc[i - 1])
         curr_open, curr_close = float(df["Open"].iloc[i]), float(df["Close"].iloc[i])
         curr_body = float(df["body"].iloc[i])
-        threshold = float(avg_body.iloc[i]) * impulse_mult
+        raw_avg = float(avg_body.iloc[i])
 
-        if threshold <= 0:
+        if math.isnan(raw_avg) or raw_avg <= 0:
             continue
+        threshold = raw_avg * impulse_mult
 
         if prev_close < prev_open and curr_close > curr_open and curr_body >= threshold and curr_close > prev_high:
             bull_ob = (prev_low, prev_high, str(df.index[i - 1].date()))
@@ -320,11 +329,14 @@ def fetch_market_and_orderblocks():
             if len(hist) >= 2:
                 close = float(hist["Close"].iloc[-1])
                 prev = float(hist["Close"].iloc[-2])
-                pct = ((close - prev) / prev) * 100.0
-                snap[name] = (close, pct)
+                if not math.isnan(close) and not math.isnan(prev) and prev > 0:
+                    pct = ((close - prev) / prev) * 100.0
+                    snap[name] = (close, pct)
+                else:
+                    snap[name] = (0.0, 0.0)
             elif len(hist) == 1:
                 close = float(hist["Close"].iloc[-1])
-                snap[name] = (close, 0.0)
+                snap[name] = (0.0 if math.isnan(close) else close, 0.0)
             else:
                 snap[name] = (0.0, 0.0)
 
@@ -340,17 +352,17 @@ def fetch_market_and_orderblocks():
 def send_telegram_orderblocks(snap, obs, today_str):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         return
-    lines = [f"<b>ORDER BLOCK SCANNER | {today_str}</b>\n"]
+    lines = [f"<b>ORDER BLOCK SCANNER | {html.escape(today_str)}</b>\n"]
     for name in OB_KEYS:
         price, _ = snap.get(name, (0.0, 0.0))
         bull_ob, bear_ob = obs.get(name, (None, None))
-        lines.append(f"<b>{name}</b> (CMP: {price:,.2f})")
+        lines.append(f"<b>{html.escape(name)}</b> (CMP: {price:,.2f})")
         lines.append(
-            f"  🟢 Bull OB: {bull_ob[0]:,.2f} – {bull_ob[1]:,.2f} ({bull_ob[2]})"
+            f"  🟢 Bull OB: {bull_ob[0]:,.2f} – {bull_ob[1]:,.2f} ({html.escape(bull_ob[2])})"
             if bull_ob else "  🟢 Bull OB: None recent"
         )
         lines.append(
-            f"  🔴 Bear OB: {bear_ob[0]:,.2f} – {bear_ob[1]:,.2f} ({bear_ob[2]})"
+            f"  🔴 Bear OB: {bear_ob[0]:,.2f} – {bear_ob[1]:,.2f} ({html.escape(bear_ob[2])})"
             if bear_ob else "  🔴 Bear OB: None recent"
         )
         lines.append("")
@@ -369,10 +381,11 @@ def load_next_topic():
             idx = int(json.loads(INDEX_FILE.read_text(encoding="utf-8")).get("index", 0))
         except Exception:
             idx = 0
-    topic = TOPICS[idx % len(TOPICS)]
-    if RUN_SLOT == "evening":
-        INDEX_FILE.write_text(json.dumps({"index": (idx + 1) % len(TOPICS)}), encoding="utf-8")
-    return topic
+    return idx, TOPICS[idx % len(TOPICS)]
+
+
+def save_next_topic_index(current_idx):
+    INDEX_FILE.write_text(json.dumps({"index": (current_idx + 1) % len(TOPICS)}), encoding="utf-8")
 
 
 # ---------------- SLIDE RENDERERS ----------------
@@ -659,8 +672,8 @@ def upload_video(yt, file_path, title, description, tags):
 
 # ---------------- MAIN ----------------
 def main():
-    today = datetime.date.today().strftime("%d %b %Y")
-    topic = load_next_topic()
+    today = datetime.datetime.now(IST).strftime("%d %b %Y")
+    topic_idx, topic = load_next_topic()
     snap, obs = fetch_market_and_orderblocks()
     disclaimer = "\n\nDisclaimer: Educational content only. Not SEBI-registered investment advice."
     tags = ["Indian Stock Market", "Nifty 50", "S&P 500", "Forex", "Crypto", "Order Block"]
@@ -682,7 +695,8 @@ def main():
         price, pct = snap.get(name, (0.0, 0.0))
         if price > 0:
             direction = "up" if pct >= 0 else "down"
-            short_speech += f"{name} is at {price:,.2f} {unit}, {direction} {abs(pct):.2f} percent. "
+            unit_txt = f" {unit}" if unit else ""
+            short_speech += f"{name} is at {price:,.2f}{unit_txt}, {direction} {abs(pct):.2f} percent. "
     short_speech += "Check the full episode for complete world markets, forex, crypto, and order block zones."
 
     make_voice(short_speech, short_mp3)
@@ -794,6 +808,9 @@ def main():
             f"Markets covered: India, US, Europe, Asia, Forex, Crypto & Order Blocks.\n\nTopics covered:\n{desc_lines}\n\n{topic['hashtags']}{disclaimer}",
             tags,
         )
+
+        # Rotate topic only after both uploads succeed
+        save_next_topic_index(topic_idx)
 
 
 if __name__ == "__main__":
