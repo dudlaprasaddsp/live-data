@@ -34,6 +34,11 @@ VOICE_RATE = os.environ.get("TTS_RATE", "-5%").strip()
 RUN_SLOT = os.environ.get("RUN_SLOT", "evening").strip().lower()
 YT_PRIVACY = os.environ.get("YT_PRIVACY", "public").strip().lower()
 
+# YouTube credentials (read ONLY from GitHub Repository secrets)
+YT_CLIENT_ID = os.environ.get("YT_CLIENT_ID", "").strip()
+YT_CLIENT_SECRET = os.environ.get("YT_CLIENT_SECRET", "").strip()
+YT_REFRESH_TOKEN = os.environ.get("YT_REFRESH_TOKEN", "").strip()
+
 # Optional Telegram alerts for Order Block zones
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -214,6 +219,10 @@ TICKERS = {
 
 
 # ---------------- HELPERS ----------------
+def has_youtube_secrets():
+    return bool(YT_CLIENT_ID and YT_CLIENT_SECRET and YT_REFRESH_TOKEN)
+
+
 def get_font(size, bold=False):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -638,10 +647,10 @@ def draw_short_slide(snap, topic, today_str, out_png):
 def get_youtube_client():
     creds = Credentials(
         token=None,
-        refresh_token=os.environ["YT_REFRESH_TOKEN"].strip(),
+        refresh_token=YT_REFRESH_TOKEN,
         token_uri="https://oauth2.googleapis.com/token",
-        client_id=os.environ["YT_CLIENT_ID"].strip(),
-        client_secret=os.environ["YT_CLIENT_SECRET"].strip(),
+        client_id=YT_CLIENT_ID,
+        client_secret=YT_CLIENT_SECRET,
         scopes=["https://www.googleapis.com/auth/youtube.upload"],
     )
     creds.refresh(Request())
@@ -701,22 +710,14 @@ def main():
 
     make_voice(short_speech, short_mp3)
     render_mp4(short_png, short_mp3, short_mp4)
-
-    yt = get_youtube_client()
-    upload_video(
-        yt,
-        short_mp4,
-        f"Market & OB Pulse ({today}) | {topic['title'][:40]} #Shorts",
-        f"India, World Markets, Forex, Crypto & Order Blocks.\n\n{topic['hashtags']} #Shorts{disclaimer}",
-        tags + ["Shorts"],
-    )
+    print(f"Built Short: {short_mp4}")
 
     # 2. Build Topics-First Long Episode (evening slot only)
+    long_mp4 = None
+    headings = [c["heading"] for c in topic["chapters"]]
     if RUN_SLOT == "evening":
         clips = []
-        headings = [c["heading"] for c in topic["chapters"]]
 
-        # Slide 1: Topics Overview FIRST
         overview_png, overview_mp3, overview_mp4 = OUT_DIR / "topics_overview.png", OUT_DIR / "topics_overview.mp3", OUT_DIR / "topics_overview.mp4"
         draw_topics_overview_slide(topic["title"], headings, today, overview_png)
         overview_speech = (
@@ -730,7 +731,6 @@ def main():
         render_mp4(overview_png, overview_mp3, overview_mp4)
         clips.append(overview_mp4)
 
-        # Slide 2: Indian Indices
         pulse_png, pulse_mp3, pulse_mp4 = OUT_DIR / "market_pulse.png", OUT_DIR / "market_pulse.mp3", OUT_DIR / "market_pulse.mp4"
         draw_market_pulse_slide(snap, today, pulse_png)
         pulse_speech = "First, major Indian indices. " + " ".join(
@@ -741,7 +741,6 @@ def main():
         render_mp4(pulse_png, pulse_mp3, pulse_mp4)
         clips.append(pulse_mp4)
 
-        # Slide 3: World Markets
         world_png, world_mp3, world_mp4 = OUT_DIR / "world_markets.png", OUT_DIR / "world_markets.mp3", OUT_DIR / "world_markets.mp4"
         draw_world_markets_slide(snap, today, world_png)
         world_speech = "Next, global market cues. " + " ".join(
@@ -752,7 +751,6 @@ def main():
         render_mp4(world_png, world_mp3, world_mp4)
         clips.append(world_mp4)
 
-        # Slide 4: Foreign Exchange
         fx_png, fx_mp3, fx_mp4 = OUT_DIR / "forex_pulse.png", OUT_DIR / "forex_pulse.mp3", OUT_DIR / "forex_pulse.mp4"
         draw_forex_slide(snap, today, fx_png)
         fx_speech = "Now for foreign exchange rates. " + " ".join(
@@ -763,7 +761,6 @@ def main():
         render_mp4(fx_png, fx_mp3, fx_mp4)
         clips.append(fx_mp4)
 
-        # Slide 5: Crypto Markets
         crypto_png, crypto_mp3, crypto_mp4 = OUT_DIR / "crypto_pulse.png", OUT_DIR / "crypto_pulse.mp3", OUT_DIR / "crypto_pulse.mp4"
         draw_crypto_slide(snap, today, crypto_png)
         crypto_speech = "Checking the twenty-four seven cryptocurrency markets. " + " ".join(
@@ -774,7 +771,6 @@ def main():
         render_mp4(crypto_png, crypto_mp3, crypto_mp4)
         clips.append(crypto_mp4)
 
-        # Slide 6: Order Block Zones
         ob_png, ob_mp3, ob_mp4 = OUT_DIR / "orderblock_pulse.png", OUT_DIR / "orderblock_pulse.mp3", OUT_DIR / "orderblock_pulse.mp4"
         draw_orderblock_slide(snap, obs, today, ob_png)
         ob_parts = ["Here are the latest daily smart-money Order Block zones."]
@@ -788,7 +784,6 @@ def main():
         render_mp4(ob_png, ob_mp3, ob_mp4)
         clips.append(ob_mp4)
 
-        # Slides 7+: Individual Topic Explanations
         total = len(topic["chapters"])
         for i, ch in enumerate(topic["chapters"], start=1):
             c_png, c_mp3, c_mp4 = OUT_DIR / f"topic_{i}.png", OUT_DIR / f"topic_{i}.mp3", OUT_DIR / f"topic_{i}.mp4"
@@ -799,7 +794,24 @@ def main():
 
         long_mp4 = OUT_DIR / "long_episode.mp4"
         concat_mp4s(clips, long_mp4)
+        print(f"Built Long Episode: {long_mp4}")
 
+    # 3. Upload to YouTube only when all 3 secrets are configured
+    if not has_youtube_secrets():
+        print("SKIPPING YouTube upload: YT_CLIENT_ID, YT_CLIENT_SECRET, or YT_REFRESH_TOKEN is missing.")
+        print("Videos are saved in build_output/ and attached as GitHub Actions Artifacts.")
+        return
+
+    yt = get_youtube_client()
+    upload_video(
+        yt,
+        short_mp4,
+        f"Market & OB Pulse ({today}) | {topic['title'][:40]} #Shorts",
+        f"India, World Markets, Forex, Crypto & Order Blocks.\n\n{topic['hashtags']} #Shorts{disclaimer}",
+        tags + ["Shorts"],
+    )
+
+    if long_mp4 and long_mp4.exists():
         desc_lines = "\n".join(f"{i}. {h}" for i, h in enumerate(headings, start=1))
         upload_video(
             yt,
@@ -808,8 +820,6 @@ def main():
             f"Markets covered: India, US, Europe, Asia, Forex, Crypto & Order Blocks.\n\nTopics covered:\n{desc_lines}\n\n{topic['hashtags']}{disclaimer}",
             tags,
         )
-
-        # Rotate topic only after both uploads succeed
         save_next_topic_index(topic_idx)
 
 
