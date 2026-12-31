@@ -24,7 +24,7 @@ jobs:
       - name: Install FFmpeg and Python packages
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
-          pip install --upgrade yfinance matplotlib pandas numpy google-api-python-client google-auth-httplib2 google-auth-oauthlib
+          pip install --upgrade yfinance matplotlib pandas numpy edge-tts gTTS google-api-python-client google-auth-httplib2 google-auth-oauthlib
 
       - name: Check script and YouTube secrets
         env:
@@ -38,22 +38,27 @@ jobs:
             echo "Missing one or more YouTube secrets — will save chart videos as artifacts."
           fi
 
-      - name: Generate still chart videos and upload
+      - name: Generate AI-voiced still chart videos and upload
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           YT_PRIVACY: "public"
+          YT_VOICE: "en-US-BrianNeural"
         run: python generate_and_upload.py
 
-      - name: Upload chart files as backup artifact
+      - name: Upload chart, audio, and video backup artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nifty-sensex-still-charts
+          name: nifty-sensex-voiced-charts
           path: |
             nifty_sensex_short.png
             nifty_sensex_daily.png
+            short_voice.mp3
+            daily_voice.mp3
+            short_script.txt
+            daily_script.txt
             nifty_sensex_short.mp4
             nifty_sensex_daily.mp4
           if-no-files-found: ignore
