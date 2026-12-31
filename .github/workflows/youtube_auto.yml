@@ -3,21 +3,15 @@ name: Auto Daily YouTube Market Video
 on:
   workflow_dispatch:
   schedule:
-    # 13:33 UTC = 7:03 PM IST every day
-    - cron: "33 13 * * *"
+    # 11:00 UTC = 4:30 PM IST — runs EVERY DAY including Saturday & Sunday
+    - cron: "0 11 * * *"
 
 permissions:
   contents: write
 
-concurrency:
-  group: youtube-auto-upload
-  cancel-in-progress: false
-
 jobs:
   build-and-upload:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,90 +21,50 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install FFmpeg and Python packages
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install --upgrade yfinance matplotlib pandas numpy google-api-python-client google-auth-httplib2 google-auth-oauthlib
+
       - name: Check script and YouTube secrets
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: |
-          if [ ! -f generate_and_upload.py ]; then
-            echo "ERROR: generate_and_upload.py is missing"
-            exit 1
-          fi
-          missing=""
-          for var in YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN; do
-            if [ -z "${!var}" ]; then
-              missing="$missing $var"
-            fi
-          done
-          if [ -n "$missing" ]; then
-            echo "::warning::Missing YouTube secrets:$missing — videos will be built as downloadable Artifacts instead of uploading to YouTube."
-            echo "### YouTube Upload Skipped" >> "$GITHUB_STEP_SUMMARY"
-            echo "Missing secrets:\`$missing\`. Add them in **Settings → Secrets and variables → Actions → Repository secrets**." >> "$GITHUB_STEP_SUMMARY"
-          else
+          if [ -n "$YT_CLIENT_ID" ] && [ -n "$YT_CLIENT_SECRET" ] && [ -n "$YT_REFRESH_TOKEN" ]; then
             echo "All 3 YouTube secrets are present."
+          else
+            echo "Missing one or more YouTube secrets — will save chart videos as artifacts."
           fi
 
-      - name: Install FFmpeg and fonts
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
-
-      - name: Install Python packages
-        run: |
-          python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt || true
-          fi
-          pip install edge-tts yfinance pandas requests pillow google-api-python-client google-auth google-auth-oauthlib google-auth-httplib2
-
-      - name: Build videos (and upload to YouTube if secrets are set)
+      - name: Generate still chart videos and upload
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          RUN_SLOT: "evening"
           YT_PRIVACY: "public"
-          PYTHONUNBUFFERED: "1"
         run: python generate_and_upload.py
 
-      - name: Upload built videos as downloadable artifact
+      - name: Upload chart files as backup artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: vara-daily-videos
+          name: nifty-sensex-still-charts
           path: |
-            build_output/short.mp4
-            build_output/long_episode.mp4
-          retention-days: 7
+            nifty_sensex_short.png
+            nifty_sensex_daily.png
+            nifty_sensex_short.mp4
+            nifty_sensex_daily.mp4
           if-no-files-found: ignore
 
-      - name: Save episode_index.json (conflict-free)
-        if: success()
+      - name: Save episode index
         run: |
-          if [ ! -f episode_index.json ]; then
-            exit 0
-          fi
-          cp episode_index.json /tmp/episode_index.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          for attempt in 1 2 3; do
-            git fetch origin main
-            git reset --hard origin/main
-            cp -f /tmp/episode_index.json episode_index.json
-            git add episode_index.json
-            if git diff --cached --quiet; then
-              echo "episode_index.json unchanged."
-              exit 0
-            fi
-            git commit -m "Update episode_index.json"
-            if git push origin main; then
-              echo "Saved episode_index.json on attempt $attempt"
-              exit 0
-            fi
-            sleep 3
-          done
-          exit 1
+          git add episode_index.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update episode_index.json"
+            git pull --rebase origin main
+            git push
+          fi
