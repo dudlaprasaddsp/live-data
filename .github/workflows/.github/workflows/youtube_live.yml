@@ -1,0 +1,46 @@
+name: Live Market YouTube Stream
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_minutes:
+        description: "Test stream duration in minutes (0 = full market session)"
+        required: false
+        default: "0"
+  schedule:
+    # Mon-Fri 03:35 UTC = 9:05 AM IST (Part 1: runs until 12:25 PM IST)
+    - cron: "35 3 * * 1-5"
+    # Mon-Fri 07:00 UTC = 12:30 PM IST (Part 2: runs until 3:35 PM IST)
+    - cron: "0 7 * * 1-5"
+
+concurrency:
+  group: youtube-live-market
+  cancel-in-progress: false
+
+jobs:
+  stream-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 225
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg and Python packages
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install --upgrade yfinance matplotlib pandas numpy google-api-python-client google-auth-httplib2 google-auth-oauthlib
+
+      - name: Stream live Nifty 50 & Sensex chart to YouTube
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_PRIVACY: "public"
+          REFRESH_SECONDS: "60"
+          TEST_MINUTES: ${{ github.event.inputs.test_minutes || '0' }}
+        run: python live_stream.py
