@@ -19,6 +19,15 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 from gtts import gTTS
+from matplotlib.patches import Rectangle
+
+from nifty50_scanner import (
+    build_seo_metadata,
+    format_scan_for_description,
+    sanitize_yt_text,
+    scan_nifty50,
+    truncate_utf8,
+)
 
 IST = ZoneInfo("Asia/Kolkata")
 EPISODE_FILE = Path("episode_index.json")
@@ -28,22 +37,8 @@ YT_CLIENT_SECRET = os.environ.get("YT_CLIENT_SECRET", "").strip()
 YT_REFRESH_TOKEN = os.environ.get("YT_REFRESH_TOKEN", "").strip()
 YT_PRIVACY = os.environ.get("YT_PRIVACY", "public").strip() or "public"
 
-# Natural English-only voices (no multilingual models, no API key needed)
 VOICE_NAME = os.environ.get("YT_VOICE", "en-US-BrianNeural").strip() or "en-US-BrianNeural"
 FALLBACK_VOICES = ["en-US-BrianNeural", "en-US-GuyNeural", "en-IN-PrabhatNeural"]
-
-HEAVYWEIGHTS = {
-    "RELIANCE.NS": "Reliance Industries",
-    "HDFCBANK.NS": "HDFC Bank",
-    "ICICIBANK.NS": "ICICI Bank",
-    "INFY.NS": "Infosys",
-    "TCS.NS": "TCS",
-    "ITC.NS": "ITC",
-    "LT.NS": "Larsen and Toubro",
-    "SBIN.NS": "State Bank of India",
-    "BHARTIARTL.NS": "Bharti Airtel",
-    "AXISBANK.NS": "Axis Bank",
-}
 
 
 def load_episode() -> int:
@@ -52,29 +47,32 @@ def load_episode() -> int:
             data = json.loads(EPISODE_FILE.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 return int(data.get("episode", 1))
+            if isinstance(data, int):
+                return data
         except Exception:
             pass
     return 1
 
 
 def save_episode(episode: int) -> None:
-    EPISODE_FILE.write_text(
-        json.dumps({"episode": episode}, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    EPISODE_FILE.write_text(json.dumps({"episode": episode}, indent=2) + "\n", encoding="utf-8")
 
 
 def download_yf(symbol: str, period: str, interval: str) -> pd.DataFrame:
     last_err = None
     for _ in range(3):
         try:
-            df = yf.download(
-                symbol,
-                period=period,
-                interval=interval,
-                auto_adjust=True,
-                progress=False,
-            )
+            try:
+                df = yf.download(
+                    symbol,
+                    period=period,
+                    interval=interval,
+                    auto_adjust=True,
+                    multi_level_index=False,
+                    progress=False,
+                )
+            except TypeError:
+                df = yf.download(symbol, period=period, interval=interval, auto_adjust=True, progress=False)
             if df is not None and not df.empty:
                 return df
         except Exception as exc:
@@ -83,13 +81,10 @@ def download_yf(symbol: str, period: str, interval: str) -> pd.DataFrame:
 
 
 def extract_close(df: pd.DataFrame) -> pd.Series:
-    if isinstance(df.columns, pd.MultiIndex):
-        close = df["Close"].iloc[:, 0]
-    else:
-        close = df["Close"]
+    close = df["Close"].iloc[:, 0] if isinstance(df.columns, pd.MultiIndex) else df["Close"]
     if isinstance(close, pd.DataFrame):
         close = close.iloc[:, 0]
-    close = close.dropna().astype(float)
+    close = pd.to_numeric(close, errors="coerce").dropna().astype(float)
     if close.index.tz is None:
         close.index = close.index.tz_localize("UTC")
     close.index = close.index.tz_convert(IST)
@@ -98,67 +93,46 @@ def extract_close(df: pd.DataFrame) -> pd.Series:
 
 def fetch_daily_stat(symbol: str, use_weekly: bool, latest_date):
     try:
-        daily = extract_close(download_yf(symbol, "10d", "1d"))
+        daily = extract_close(download_yf(symbol, "12d", "1d"))
         if len(daily) < 2:
             return None
         curr = float(daily.iloc[-1])
         if use_weekly:
-            idx = max(0, len(daily) - 5)
-            ref = float(daily.iloc[idx])
+            ref = float(daily.iloc[max(0, len(daily) - 6)])
         else:
             last_d = daily.index[-1].date()
             ref = float(daily.iloc[-2] if last_d == latest_date else daily.iloc[-1])
+        if ref <= 0:
+            return None
         diff = curr - ref
-        pct = (diff / ref) * 100.0 if ref else 0.0
-        return {"curr": curr, "ref": ref, "diff": diff, "pct": pct}
+        return {"curr": curr, "ref": ref, "diff": diff, "pct": (diff / ref) * 100.0}
     except Exception:
         return None
 
 
-def fetch_heavyweights(use_weekly: bool, latest_date) -> list[dict]:
-    movers = []
-    for sym, label in HEAVYWEIGHTS.items():
-        try:
-            hist = yf.Ticker(sym).history(period="10d", interval="1d", auto_adjust=True)
-            if hist is None or hist.empty or "Close" not in hist:
-                continue
-            close = hist["Close"].dropna().astype(float)
-            if len(close) < 2:
-                continue
-            if close.index.tz is None:
-                close.index = close.index.tz_localize("UTC")
-            close.index = close.index.tz_convert(IST)
-            curr = float(close.iloc[-1])
-            if use_weekly:
-                ref = float(close.iloc[max(0, len(close) - 5)])
-            else:
-                last_d = close.index[-1].date()
-                ref = float(close.iloc[-2] if last_d == latest_date else close.iloc[-1])
-            if ref <= 0:
-                continue
-            pct = ((curr - ref) / ref) * 100.0
-            movers.append({"symbol": sym.replace(".NS", ""), "name": label, "curr": curr, "pct": pct})
-        except Exception:
-            continue
-    movers.sort(key=lambda item: item["pct"], reverse=True)
-    return movers
-
-
 def fetch_market_data():
     now_ist = datetime.datetime.now(IST)
-    is_weekend = now_ist.weekday() >= 5  # 5 = Saturday, 6 = Sunday
+    is_weekend = now_ist.weekday() >= 5
 
     nifty_5m = extract_close(download_yf("^NSEI", "5d", "5m"))
     latest_date = nifty_5m.index[-1].date()
     use_weekly = is_weekend or (latest_date != now_ist.date())
 
     if is_weekend:
+        mode_kind = "weekend"
         mode_label = f"WEEKEND  |  5-DAY RECAP ({now_ist.strftime('%d %b %Y')})"
     elif latest_date != now_ist.date():
-        mode_label = f"5-DAY RECAP  |  LAST SESSION {latest_date.strftime('%d %b %Y')}"
-    elif now_ist.hour >= 15 and (now_ist.hour > 15 or now_ist.minute >= 30):
+        if (now_ist.hour, now_ist.minute) < (9, 25):
+            mode_kind = "preopen"
+            mode_label = f"PRE-OPEN  |  5-DAY RECAP (LAST: {latest_date.strftime('%d %b %Y')})"
+        else:
+            mode_kind = "holiday"
+            mode_label = f"MARKET CLOSED  |  5-DAY RECAP (LAST: {latest_date.strftime('%d %b %Y')})"
+    elif (now_ist.hour, now_ist.minute) >= (15, 30):
+        mode_kind = "close"
         mode_label = f"MARKET CLOSE  |  {now_ist.strftime('%d %b %Y')}"
     else:
+        mode_kind = "snapshot"
         mode_label = f"MARKET SNAPSHOT  |  {now_ist.strftime('%d %b %Y, %H:%M IST')}"
 
     def build_index(symbol: str, pre_series: pd.Series | None = None):
@@ -199,13 +173,12 @@ def fetch_market_data():
         "nifty_it": fetch_daily_stat("^CNXIT", use_weekly, latest_date),
         "india_vix": fetch_daily_stat("^INDIAVIX", use_weekly, latest_date),
     }
-    movers = fetch_heavyweights(use_weekly, latest_date)
-    return nifty, sensex, sectors, movers, mode_label, use_weekly, now_ist
+    scan = scan_nifty50(lookback_days=5 if use_weekly else 1)
+    return nifty, sensex, sectors, scan, mode_kind, mode_label, use_weekly, now_ist
 
 
 def fmt_pct(pct: float) -> str:
-    sign = "+" if pct >= 0 else ""
-    return f"{sign}{pct:.2f}%"
+    return f"{pct:+.2f}%"
 
 
 def spoken_move(diff: float, pct: float) -> str:
@@ -217,245 +190,266 @@ def spoken_move(diff: float, pct: float) -> str:
     return f"{verb} {pts:,} points, or {ap:.2f} percent"
 
 
-def describe_intraday_tone(info: dict, use_weekly: bool) -> str:
-    span = info["high"] - info["low"]
-    if span <= 0:
-        return "trading in a tight range"
-    pos = (info["curr"] - info["low"]) / span
-    if use_weekly:
-        if pos >= 0.78:
-            return "finishing the week near the top of its five-day range"
-        if pos <= 0.25:
-            return "ending the week closer to its five-day lows"
-        return "settling near the middle of its five-day range"
-    if pos >= 0.78:
-        return "holding close to the day's high into the finish, showing steady buying interest"
-    if pos <= 0.25:
-        return "closing near the day's low, pointing to late selling pressure"
-    if info["curr"] > info["open"]:
-        return "recovering from earlier levels after intraday swings"
-    return "drifting slightly below the opening mark through the session"
-
-
-def build_scripts(episode: int, nifty, sensex, sectors, movers, use_weekly: bool, now_ist):
+def build_scripts(episode: int, nifty, sensex, sectors, scan: dict, mode_kind: str, use_weekly: bool, now_ist):
     date_spoken = now_ist.strftime("%A, %B %d")
-    nifty_lvl = f"{int(round(nifty['curr'])):,}"
-    sensex_lvl = f"{int(round(sensex['curr'])):,}"
-    nifty_high = f"{int(round(nifty['high'])):,}"
-    nifty_low = f"{int(round(nifty['low'])):,}"
-    sensex_high = f"{int(round(sensex['high'])):,}"
-    sensex_low = f"{int(round(sensex['low'])):,}"
+    n_lvl = f"{int(round(nifty['curr'])):,}"
+    s_lvl = f"{int(round(sensex['curr'])):,}"
+    n_high, n_low = f"{int(round(nifty['high'])):,}", f"{int(round(nifty['low'])):,}"
+    span_word = "five-day" if use_weekly else "session"
 
-    # Vary opening lines across episodes
-    if use_weekly:
+    if mode_kind == "weekend":
         openers = [
-            f"Markets are closed today, {date_spoken}, so here is your five-day Indian equity recap.",
-            f"With NSE and BSE closed on {date_spoken}, let's review how Nifty 50 and Sensex performed over the past five sessions.",
-            f"Weekend market wrap for {date_spoken}. Here is the full five-day picture for Indian benchmark indices.",
+            f"Markets are closed today, {date_spoken}, so here is your five-day recap and fifty-stock Nifty observation.",
+            f"Weekend Indian market wrap for {date_spoken}, covering Nifty 50, Sensex, and all fifty Nifty stocks.",
+        ]
+    elif mode_kind == "preopen":
+        openers = [
+            f"Good morning, ahead of the bell on {date_spoken}, here is your five-day Nifty 50 and Sensex briefing.",
+            f"Pre-open update for {date_spoken}, reviewing benchmark levels and the fifty-stock breadth scan.",
+        ]
+    elif mode_kind == "holiday":
+        openers = [
+            f"Regular trading is closed on {date_spoken}, so here is the latest five-day Indian equity recap.",
         ]
     else:
-        if abs(nifty["pct"]) >= 1.0:
-            mood = "a decisive rally" if nifty["pct"] > 0 else "a sharp pullback"
-        elif abs(nifty["pct"]) >= 0.25:
-            mood = "a positive session" if nifty["pct"] > 0 else "a softer session"
-        else:
-            mood = "a range-bound session"
         openers = [
-            f"Here is your Indian market briefing for {date_spoken}. Dalal Street wrapped up {mood}.",
-            f"Good evening, this is your daily Nifty 50 and Sensex recap for {date_spoken}, following {mood}.",
-            f"Market update for {date_spoken}. Indian equities finished {mood} today.",
+            f"Here is your Indian market briefing for {date_spoken}, covering index moves and our fifty-stock scan.",
+            f"Daily Nifty 50 and Sensex update for {date_spoken}, tracking upside and downside breadth.",
         ]
     opener = openers[episode % len(openers)]
 
-    # Split real gainers vs losers accurately
-    gainers = [m for m in movers if m["pct"] > 0.05]
-    losers = [m for m in reversed(movers) if m["pct"] < -0.05]
+    breadth_line = (
+        f"Across {scan['observed']} observed Nifty 50 stocks, {scan['advances']} moved on the upside "
+        f"and {scan['declines']} finished on the downside, signaling a {scan['bias'].lower()} bias."
+    )
 
-    sector_bits = []
-    if sectors.get("bank_nifty"):
-        bn = sectors["bank_nifty"]
-        bn_verb = "gained" if bn["pct"] >= 0 else "slipped"
-        sector_bits.append(f"Bank Nifty {bn_verb} {abs(bn['pct']):.2f} percent to {int(round(bn['curr'])):,}")
-    if sectors.get("nifty_it"):
-        it = sectors["nifty_it"]
-        it_verb = "added" if it["pct"] >= 0 else "dropped"
-        sector_bits.append(f"Nifty IT {it_verb} {abs(it['pct']):.2f} percent")
-    sector_sentence = (", while ".join(sector_bits) + ".") if sector_bits else ""
-
-    vix_sentence = ""
-    if sectors.get("india_vix"):
-        vx = sectors["india_vix"]
-        vix_dir = "rose" if vx["diff"] > 0 else "cooled"
-        vix_sentence = f"India VIX {vix_dir} {abs(vx['pct']):.1f} percent to {vx['curr']:.2f}."
-
-    # Short script (~25-32 seconds)
+    # Short script (~35-42s)
     short_parts = [
         opener,
-        f"Nifty 50 sits at {nifty_lvl}, {spoken_move(nifty['diff'], nifty['pct'])}.",
-        f"Sensex is at {sensex_lvl}, {spoken_move(sensex['diff'], sensex['pct'])}.",
+        f"Nifty 50 sits at {n_lvl}, {spoken_move(nifty['diff'], nifty['pct'])}.",
+        f"Sensex is at {s_lvl}, {spoken_move(sensex['diff'], sensex['pct'])}.",
+        breadth_line,
     ]
-    if gainers:
-        g = gainers[0]
-        short_parts.append(f"Among index heavyweights, {g['name']} stood out, up {g['pct']:.2f} percent.")
-    if losers:
-        lo = losers[0]
-        short_parts.append(f"On the downside, {lo['name']} dipped {abs(lo['pct']):.2f} percent.")
-    short_parts.append("This update is for informational purposes only.")
+    if scan["top_gainers"]:
+        g_txt = ", and ".join(f"{r['name']} up {r['pct']:.2f} percent" for r in scan["top_gainers"][:2])
+        short_parts.append(f"Top upside leaders were {g_txt}.")
+    if scan["top_losers"]:
+        l_txt = ", and ".join(f"{r['name']} down {abs(r['pct']):.2f} percent" for r in scan["top_losers"][:2])
+        short_parts.append(f"Main downside drags were {l_txt}.")
+    short_parts.append("Full top five lists are on screen. Informational only.")
     short_script = " ".join(short_parts)
 
-    # Full daily script (~55-80 seconds)
-    period_word = "five-day" if use_weekly else "session"
+    # Full daily briefing (~75-95s)
     daily_parts = [
         opener,
-        f"Nifty 50 ended at {nifty_lvl}, {spoken_move(nifty['diff'], nifty['pct'])}, "
-        f"moving between a {period_word} low of {nifty_low} and a high of {nifty_high}.",
-        f"The index was {describe_intraday_tone(nifty, use_weekly)}.",
-        f"Meanwhile, the BSE Sensex finished at {sensex_lvl}, {spoken_move(sensex['diff'], sensex['pct'])}, "
-        f"trading inside a range of {sensex_low} to {sensex_high}.",
+        f"Nifty 50 stands at {n_lvl}, {spoken_move(nifty['diff'], nifty['pct'])}, inside a {span_word} range of {n_low} to {n_high}.",
+        f"BSE Sensex sits at {s_lvl}, {spoken_move(sensex['diff'], sensex['pct'])}.",
+        breadth_line,
     ]
-    if sector_sentence:
-        daily_parts.append("Looking at key sectors, " + sector_sentence)
-    if vix_sentence:
-        daily_parts.append(vix_sentence)
-    if gainers:
-        top_g = ", and ".join(f"{m['name']} up {m['pct']:.2f} percent" for m in gainers[:2])
-        daily_parts.append(f"Top contributors on the positive side included {top_g}.")
-    if losers:
-        top_l = ", and ".join(f"{m['name']} down {abs(m['pct']):.2f} percent" for m in losers[:2])
-        daily_parts.append(f"Dragging the benchmarks lower were {top_l}.")
-    if use_weekly:
-        daily_parts.append(f"Watching the next trading week, {nifty_low} and {nifty_high} mark the key Nifty range from these past five sessions.")
-    else:
-        daily_parts.append(f"For the next session, watch {nifty_low} on the downside and {nifty_high} on the upside as immediate reference levels on Nifty 50.")
-    daily_parts.append("Data comes from Yahoo Finance and is shared for informational purposes only, not financial advice. Subscribe for the next daily market recap.")
-    daily_script = " ".join(daily_parts)
-
-    return short_script, daily_script
-
-
-def render_chart_png(nifty, sensex, sectors, movers, mode_label: str, use_weekly: bool, now_ist, out_png: str, vertical: bool):
-    strip_items = []
     if sectors.get("bank_nifty"):
         bn = sectors["bank_nifty"]
-        strip_items.append(f"BANK NIFTY: {bn['curr']:,.0f} ({fmt_pct(bn['pct'])})")
-    if sectors.get("nifty_it"):
-        it = sectors["nifty_it"]
-        strip_items.append(f"NIFTY IT: {it['curr']:,.0f} ({fmt_pct(it['pct'])})")
+        daily_parts.append(f"Bank Nifty {'gained' if bn['pct'] >= 0 else 'slipped'} {abs(bn['pct']):.2f} percent to {int(round(bn['curr'])):,}.")
     if sectors.get("india_vix"):
         vx = sectors["india_vix"]
-        strip_items.append(f"INDIA VIX: {vx['curr']:.2f} ({fmt_pct(vx['pct'])})")
+        daily_parts.append(f"India VIX {'rose' if vx['diff'] > 0 else 'cooled'} {abs(vx['pct']):.1f} percent to {vx['curr']:.2f}.")
 
-    gainer_txt = f"Top Gainer: {movers[0]['symbol']} ({fmt_pct(movers[0]['pct'])})" if movers and movers[0]["pct"] > 0 else ""
-    loser_txt = f"Top Laggard: {movers[-1]['symbol']} ({fmt_pct(movers[-1]['pct'])})" if movers and movers[-1]["pct"] < 0 else ""
-    mover_line = "   |   ".join(x for x in (gainer_txt, loser_txt) if x)
+    if scan["top_gainers"]:
+        g_all = ", ".join(f"{r['name']} up {r['pct']:.2f} percent" for r in scan["top_gainers"][:5])
+        daily_parts.append(f"The top five upside performers were {g_all}.")
+    if scan["top_losers"]:
+        l_all = ", ".join(f"{r['name']} down {abs(r['pct']):.2f} percent" for r in scan["top_losers"][:5])
+        daily_parts.append(f"On the downside, the five biggest decliners were {l_all}.")
+
+    daily_parts.append(
+        f"Watch {n_low} on the downside and {n_high} on the upside as key Nifty 50 reference levels. "
+        "Data comes from Yahoo Finance and is shared for informational purposes only, not financial advice."
+    )
+    return short_script, " ".join(daily_parts)
+
+
+def _draw_index_chart(ax, name: str, info: dict, use_weekly: bool, compact: bool):
+    s = info["series"]
+    y = s.values
+    x = np.arange(len(y))
+    color = "#26a69a" if info["diff"] >= 0 else "#ef5350"
+    sign = "+" if info["diff"] >= 0 else ""
+
+    ax.set_facecolor("#121826")
+    ymin, ymax = float(np.min(y)), float(np.max(y))
+    span = max(ymax - ymin, info["ref"] * 0.002)
+    low_lim = ymin - span * 0.24
+    high_lim = ymax + span * 0.14
+    ax.set_ylim(low_lim, high_lim)
+    ax.set_xlim(0, max(len(y) - 1, 1))
+
+    ax.axhline(info["ref"], color="#64748b", linestyle=":", linewidth=1.2, alpha=0.9)
+    ax.plot(x, y, color=color, linewidth=2.6 if compact else 3.0)
+    ax.fill_between(x, y, low_lim, color=color, alpha=0.15)
+    ax.plot([x[-1]], [y[-1]], "o", markersize=8 if compact else 9.5, color=color, markeredgecolor="#ffffff", markeredgewidth=1.4)
+
+    ax.grid(color="#1f2937", linestyle="--", linewidth=0.75, alpha=0.85)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["left"].set_color("#334155")
+    ax.spines["bottom"].set_color("#334155")
+    ax.yaxis.set_major_formatter(mticker.StrMethodFormatter("{x:,.0f}"))
+    ax.tick_params(axis="y", colors="#cbd5e1", labelsize=9.5 if compact else 12.0)
+
+    n_ticks = min(5, len(s))
+    tick_idx = np.linspace(0, len(s) - 1, n_ticks, dtype=int)
+    fmt = "%d %b" if use_weekly else "%H:%M"
+    ax.set_xticks(tick_idx)
+    ax.set_xticklabels([s.index[i].strftime(fmt) for i in tick_idx], color="#94a3b8", fontsize=9.0 if compact else 11.5)
+
+    if compact:
+        ax.text(0.0, 1.11, name, transform=ax.transAxes, color="#e2e8f0", fontsize=13.5, fontweight="bold")
+        ax.text(0.0, 1.03, f"{info['curr']:,.2f} ({sign}{info['diff']:,.2f} | {sign}{info['pct']:.2f}%)", transform=ax.transAxes, color=color, fontsize=11.5, fontweight="bold")
+        ax.text(0.02, 0.04, f"H: {info['high']:,.2f}  L: {info['low']:,.2f}  Ref: {info['ref']:,.2f}", transform=ax.transAxes, color="#cbd5e1", fontsize=8.8, fontweight="bold")
+    else:
+        ax.text(0.0, 1.055, name, transform=ax.transAxes, color="#e2e8f0", fontsize=19.5, fontweight="bold")
+        ax.text(1.0, 1.055, f"{info['curr']:,.2f}  ({sign}{info['diff']:,.2f} | {sign}{info['pct']:.2f}%)", transform=ax.transAxes, color=color, fontsize=17.5, fontweight="bold", ha="right")
+        ax.text(0.02, 0.04, f"O: {info['open']:,.2f}   H: {info['high']:,.2f}   L: {info['low']:,.2f}   Ref: {info['ref']:,.2f}", transform=ax.transAxes, color="#cbd5e1", fontsize=12.5, fontweight="bold")
+
+
+def render_chart_png(nifty, sensex, sectors, scan: dict, mode_label: str, use_weekly: bool, now_ist, out_png: str, vertical: bool):
+    sector_parts = []
+    if sectors.get("bank_nifty"):
+        sector_parts.append(f"BANK NIFTY: {sectors['bank_nifty']['curr']:,.0f} ({fmt_pct(sectors['bank_nifty']['pct'])})")
+    if sectors.get("nifty_it"):
+        sector_parts.append(f"NIFTY IT: {sectors['nifty_it']['curr']:,.0f} ({fmt_pct(sectors['nifty_it']['pct'])})")
+    if sectors.get("india_vix"):
+        sector_parts.append(f"INDIA VIX: {sectors['india_vix']['curr']:.2f} ({fmt_pct(sectors['india_vix']['pct'])})")
+
+    obs = max(scan["observed"], 1)
 
     if vertical:
         # Exact 1080x1920 (YouTube Shorts HD)
         fig = plt.figure(figsize=(10.8, 19.2), dpi=100, facecolor="#0b0f17")
-        gs = fig.add_gridspec(2, 1, hspace=0.30, top=0.84, bottom=0.175, left=0.11, right=0.94)
-        axes = [fig.add_subplot(gs[0]), fig.add_subplot(gs[1])]
-        fig.text(0.5, 0.942, "NIFTY 50 & SENSEX", color="#ffffff", fontsize=34, fontweight="bold", ha="center")
-        fig.text(0.5, 0.906, mode_label, color="#f5c542", fontsize=18.5, fontweight="bold", ha="center")
+        fig.text(0.5, 0.948, "NIFTY 50 & SENSEX", color="#ffffff", fontsize=34, fontweight="bold", ha="center")
+        fig.text(0.5, 0.914, mode_label, color="#f5c542", fontsize=17.5, fontweight="bold", ha="center")
 
-        strip_ax = fig.add_axes([0.08, 0.055, 0.86, 0.085], facecolor="#121826")
-        strip_ax.set_xticks([])
-        strip_ax.set_yticks([])
-        for sp in strip_ax.spines.values():
+        _draw_index_chart(fig.add_axes([0.11, 0.625, 0.83, 0.215]), "NIFTY 50 (^NSEI)", nifty, use_weekly, compact=False)
+        _draw_index_chart(fig.add_axes([0.11, 0.350, 0.83, 0.215]), "SENSEX (^BSESN)", sensex, use_weekly, compact=False)
+
+        panel = fig.add_axes([0.07, 0.062, 0.86, 0.235], facecolor="#121826")
+        panel.set_xlim(0, 1)
+        panel.set_ylim(0, 1)
+        panel.set_xticks([])
+        panel.set_yticks([])
+        for sp in panel.spines.values():
             sp.set_color("#334155")
-            sp.set_linewidth(1.2)
-        if strip_items:
-            strip_ax.text(0.5, 0.67, "  |  ".join(strip_items), color="#e2e8f0", fontsize=14.5, fontweight="bold", ha="center", va="center")
-        if mover_line:
-            strip_ax.text(0.5, 0.30, mover_line, color="#93c5fd", fontsize=14.5, fontweight="bold", ha="center", va="center")
+            sp.set_linewidth(1.4)
+
+        panel.text(
+            0.5, 0.905,
+            f"50-STOCK OBSERVATION ({scan['observed']}/{scan['total']} • {scan['label_tf']})   |   BIAS: {scan['bias']}",
+            color=scan["bias_color"], fontsize=14.8, fontweight="bold", ha="center", va="center",
+        )
+        panel.text(
+            0.5, 0.805,
+            f"▲ UPSIDE: {scan['advances']}     •     ▼ DOWNSIDE: {scan['declines']}     •     FLAT: {scan['unchanged']}",
+            color="#e2e8f0", fontsize=14.2, fontweight="bold", ha="center", va="center",
+        )
+
+        # Breadth bar
+        bx, by, bw, bh = 0.04, 0.715, 0.92, 0.045
+        uw, dw = bw * (scan["advances"] / obs), bw * (scan["declines"] / obs)
+        fw = max(0.0, bw - uw - dw)
+        panel.add_patch(Rectangle((bx, by), uw, bh, facecolor="#26a69a", edgecolor="none"))
+        panel.add_patch(Rectangle((bx + uw, by), fw, bh, facecolor="#64748b", edgecolor="none"))
+        panel.add_patch(Rectangle((bx + uw + fw, by), dw, bh, facecolor="#ef5350", edgecolor="none"))
+
+        panel.text(0.04, 0.625, "▲ TOP 5 UPSIDE (GAINERS)", color="#26a69a", fontsize=13.5, fontweight="bold", ha="left", va="center")
+        panel.text(0.53, 0.625, "▼ TOP 5 DOWNSIDE (LOSERS)", color="#ef5350", fontsize=13.5, fontweight="bold", ha="left", va="center")
+        panel.plot([0.50, 0.50], [0.16, 0.66], color="#334155", linewidth=1.0)
+
+        for idx in range(5):
+            y = 0.535 - idx * 0.082
+            if idx < len(scan["top_gainers"]):
+                r = scan["top_gainers"][idx]
+                panel.text(0.04, y, f"{idx + 1}. {r['symbol'][:11]}", color="#e2e8f0", fontsize=13.0, fontweight="bold", ha="left", va="center")
+                panel.text(0.47, y, f"{r['pct']:+.2f}%", color="#26a69a", fontsize=13.0, fontweight="bold", ha="right", va="center")
+            if idx < len(scan["top_losers"]):
+                r = scan["top_losers"][idx]
+                panel.text(0.53, y, f"{idx + 1}. {r['symbol'][:11]}", color="#e2e8f0", fontsize=13.0, fontweight="bold", ha="left", va="center")
+                panel.text(0.96, y, f"{r['pct']:+.2f}%", color="#ef5350", fontsize=13.0, fontweight="bold", ha="right", va="center")
+
+        if sector_parts:
+            panel.text(0.5, 0.075, "   |   ".join(sector_parts), color="#cbd5e1", fontsize=12.2, fontweight="bold", ha="center", va="center")
 
         fig.text(
             0.5, 0.025,
             f"Updated {now_ist.strftime('%d %b %Y, %I:%M %p IST')}  |  Source: Yahoo Finance (AI Voice Briefing)",
-            color="#94a3b8", fontsize=13.5, ha="center",
+            color="#94a3b8", fontsize=13.0, ha="center",
         )
     else:
         # Exact 1280x720 (Regular YouTube HD)
         fig = plt.figure(figsize=(12.8, 7.2), dpi=100, facecolor="#0b0f17")
-        gs = fig.add_gridspec(1, 2, wspace=0.20, top=0.73, bottom=0.22, left=0.07, right=0.96)
-        axes = [fig.add_subplot(gs[0]), fig.add_subplot(gs[1])]
-        fig.text(0.5, 0.928, "NIFTY 50 & SENSEX — DAILY MARKET BRIEFING", color="#ffffff", fontsize=24, fontweight="bold", ha="center")
-        fig.text(0.5, 0.870, mode_label, color="#f5c542", fontsize=14.5, fontweight="bold", ha="center")
+        fig.text(0.5, 0.935, "NIFTY 50 & SENSEX — DAILY MARKET & 50-STOCK BRIEFING", color="#ffffff", fontsize=21.5, fontweight="bold", ha="center")
+        fig.text(0.5, 0.880, mode_label, color="#f5c542", fontsize=13.2, fontweight="bold", ha="center")
 
-        strip_ax = fig.add_axes([0.07, 0.078, 0.89, 0.082], facecolor="#121826")
-        strip_ax.set_xticks([])
-        strip_ax.set_yticks([])
-        for sp in strip_ax.spines.values():
+        gs = fig.add_gridspec(1, 2, wspace=0.20, top=0.765, bottom=0.420, left=0.06, right=0.96)
+        _draw_index_chart(fig.add_subplot(gs[0]), "NIFTY 50 (^NSEI)", nifty, use_weekly, compact=True)
+        _draw_index_chart(fig.add_subplot(gs[1]), "SENSEX (^BSESN)", sensex, use_weekly, compact=True)
+
+        panel = fig.add_axes([0.06, 0.065, 0.90, 0.285], facecolor="#121826")
+        panel.set_xlim(0, 1)
+        panel.set_ylim(0, 1)
+        panel.set_xticks([])
+        panel.set_yticks([])
+        for sp in panel.spines.values():
             sp.set_color("#334155")
-            sp.set_linewidth(1.0)
-        line_items = list(strip_items)
-        if mover_line:
-            line_items.append(mover_line)
-        strip_ax.text(0.5, 0.5, "   |   ".join(line_items), color="#e2e8f0", fontsize=10.8, fontweight="bold", ha="center", va="center")
+            sp.set_linewidth(1.1)
+
+        panel.text(
+            0.03, 0.86,
+            f"50-STOCK OBSERVATION ({scan['observed']}/{scan['total']} • {scan['label_tf']}):   ▲ {scan['advances']} UPSIDE   •   ▼ {scan['declines']} DOWNSIDE   •   {scan['unchanged']} FLAT",
+            color="#f8fafc", fontsize=10.8, fontweight="bold", ha="left", va="center",
+        )
+        panel.text(0.97, 0.86, f"BIAS: {scan['bias']} (Avg {scan['avg_pct']:+.2f}%)", color=scan["bias_color"], fontsize=10.8, fontweight="bold", ha="right", va="center")
+
+        bx, by, bw, bh = 0.03, 0.72, 0.94, 0.06
+        uw, dw = bw * (scan["advances"] / obs), bw * (scan["declines"] / obs)
+        fw = max(0.0, bw - uw - dw)
+        panel.add_patch(Rectangle((bx, by), uw, bh, facecolor="#26a69a", edgecolor="none"))
+        panel.add_patch(Rectangle((bx + uw, by), fw, bh, facecolor="#64748b", edgecolor="none"))
+        panel.add_patch(Rectangle((bx + uw + fw, by), dw, bh, facecolor="#ef5350", edgecolor="none"))
+
+        panel.plot([0.36, 0.36], [0.06, 0.66], color="#334155", linewidth=0.9)
+        panel.plot([0.65, 0.65], [0.06, 0.66], color="#334155", linewidth=0.9)
+
+        # Left col: Top 5 Upside
+        panel.text(0.03, 0.605, "▲ TOP 5 UPSIDE (GAINERS)", color="#26a69a", fontsize=10.0, fontweight="bold", ha="left", va="center")
+        for idx in range(5):
+            y = 0.49 - idx * 0.095
+            if idx < len(scan["top_gainers"]):
+                r = scan["top_gainers"][idx]
+                panel.text(0.03, y, f"{idx + 1}. {r['symbol'][:11]}", color="#e2e8f0", fontsize=9.5, fontweight="bold", ha="left", va="center")
+                panel.text(0.245, y, f"Rs {r['curr']:,.0f}", color="#94a3b8", fontsize=9.0, ha="right", va="center")
+                panel.text(0.34, y, f"{r['pct']:+.2f}%", color="#26a69a", fontsize=9.5, fontweight="bold", ha="right", va="center")
+
+        # Middle col: Key Sectors & Observation Note
+        panel.text(0.505, 0.605, "SECTORS & SUMMARY", color="#f5c542", fontsize=9.8, fontweight="bold", ha="center", va="center")
+        for s_idx, line in enumerate(sector_parts[:3]):
+            panel.text(0.505, 0.47 - s_idx * 0.115, line, color="#e2e8f0", fontsize=9.2, fontweight="bold", ha="center", va="center")
+        obs_msg = "Broad upside strength" if scan["advances"] > scan["declines"] else ("Broad downside pressure" if scan["declines"] > scan["advances"] else "Balanced participation")
+        panel.text(0.505, 0.115, obs_msg, color=scan["bias_color"], fontsize=9.4, fontweight="bold", ha="center", va="center")
+
+        # Right col: Top 5 Downside
+        panel.text(0.675, 0.605, "▼ TOP 5 DOWNSIDE (LOSERS)", color="#ef5350", fontsize=10.0, fontweight="bold", ha="left", va="center")
+        for idx in range(5):
+            y = 0.49 - idx * 0.095
+            if idx < len(scan["top_losers"]):
+                r = scan["top_losers"][idx]
+                panel.text(0.675, y, f"{idx + 1}. {r['symbol'][:11]}", color="#e2e8f0", fontsize=9.5, fontweight="bold", ha="left", va="center")
+                panel.text(0.885, y, f"Rs {r['curr']:,.0f}", color="#94a3b8", fontsize=9.0, ha="right", va="center")
+                panel.text(0.97, y, f"{r['pct']:+.2f}%", color="#ef5350", fontsize=9.5, fontweight="bold", ha="right", va="center")
 
         fig.text(
-            0.5, 0.030,
-            f"Updated {now_ist.strftime('%d %b %Y, %I:%M %p IST')}  |  Source: Yahoo Finance  |  Informational Only (Not Financial Advice)",
-            color="#94a3b8", fontsize=10.5, ha="center",
+            0.5, 0.025,
+            f"Updated {now_ist.strftime('%d %b %Y, %I:%M %p IST')}  |  Source: Yahoo Finance (delayed/closing data)  |  Informational Only, Not Financial Advice",
+            color="#94a3b8", fontsize=10.0, ha="center",
         )
-
-    for name, info, ax in (("NIFTY 50  (^NSEI)", nifty, axes[0]), ("SENSEX  (^BSESN)", sensex, axes[1])):
-        s = info["series"]
-        y = s.values
-        x = np.arange(len(y))
-        color = "#26a69a" if info["diff"] >= 0 else "#ef5350"
-        sign = "+" if info["diff"] >= 0 else ""
-
-        ax.set_facecolor("#121826")
-        ymin, ymax = float(np.min(y)), float(np.max(y))
-        span = max(ymax - ymin, info["ref"] * 0.002)
-        low_lim = ymin - span * 0.24
-        high_lim = ymax + span * 0.14
-        ax.set_ylim(low_lim, high_lim)
-        ax.set_xlim(0, max(len(y) - 1, 1))
-
-        ax.axhline(info["ref"], color="#64748b", linestyle=":", linewidth=1.3, alpha=0.9)
-        ax.plot(x, y, color=color, linewidth=3.2 if vertical else 2.5)
-        ax.fill_between(x, y, low_lim, color=color, alpha=0.15)
-        ax.plot([x[-1]], [y[-1]], "o", markersize=10 if vertical else 8, color=color, markeredgecolor="#ffffff", markeredgewidth=1.5)
-
-        ax.grid(color="#1f2937", linestyle="--", linewidth=0.8, alpha=0.85)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.spines["left"].set_color("#334155")
-        ax.spines["bottom"].set_color("#334155")
-        ax.yaxis.set_major_formatter(mticker.StrMethodFormatter("{x:,.0f}"))
-        ax.tick_params(axis="y", colors="#cbd5e1", labelsize=13 if vertical else 10.5)
-
-        n_ticks = min(5, len(s))
-        tick_idx = np.linspace(0, len(s) - 1, n_ticks, dtype=int)
-        fmt = "%d %b" if use_weekly else "%H:%M"
-        ax.set_xticks(tick_idx)
-        ax.set_xticklabels([s.index[i].strftime(fmt) for i in tick_idx], color="#94a3b8", fontsize=12 if vertical else 9.5)
-
-        if vertical:
-            ax.text(0.0, 1.045, name, transform=ax.transAxes, color="#e2e8f0", fontsize=21, fontweight="bold")
-            ax.text(
-                1.0, 1.045,
-                f"{info['curr']:,.2f}  ({sign}{info['diff']:,.2f} | {sign}{info['pct']:.2f}%)",
-                transform=ax.transAxes, color=color, fontsize=18.5, fontweight="bold", ha="right",
-            )
-            ax.text(
-                0.02, 0.035,
-                f"O: {info['open']:,.2f}   H: {info['high']:,.2f}   L: {info['low']:,.2f}   Ref: {info['ref']:,.2f}",
-                transform=ax.transAxes, color="#cbd5e1", fontsize=13.5, fontweight="bold",
-            )
-        else:
-            ax.text(0.0, 1.115, name, transform=ax.transAxes, color="#e2e8f0", fontsize=15, fontweight="bold")
-            ax.text(
-                0.0, 1.035,
-                f"{info['curr']:,.2f}  ({sign}{info['diff']:,.2f} | {sign}{info['pct']:.2f}%)",
-                transform=ax.transAxes, color=color, fontsize=13.5, fontweight="bold",
-            )
-            ax.text(
-                0.02, 0.035,
-                f"H: {info['high']:,.2f}   L: {info['low']:,.2f}   Ref: {info['ref']:,.2f}",
-                transform=ax.transAxes, color="#cbd5e1", fontsize=9.8, fontweight="bold",
-            )
 
     fig.savefig(out_png, facecolor="#0b0f17")
     plt.close(fig)
@@ -485,15 +479,8 @@ def synth_voice(text: str, out_mp3: str) -> str:
 
 def get_audio_duration(mp3_path: str) -> float:
     res = subprocess.run(
-        [
-            "ffprobe", "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            mp3_path,
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", mp3_path],
+        capture_output=True, text=True, check=True,
     )
     return float(res.stdout.strip())
 
@@ -531,11 +518,13 @@ def get_youtube_client():
     return build("youtube", "v3", credentials=creds)
 
 
-def upload_video(youtube, mp4_path: str, title: str, description: str, tags: list[str]):
+def upload_video(youtube, mp4_path: str, title: str, description: str, tags: list[str]) -> str:
+    clean_title = sanitize_yt_text(title)[:100]
+    clean_desc = truncate_utf8(sanitize_yt_text(description), 4900)
     body = {
         "snippet": {
-            "title": title[:100],
-            "description": description,
+            "title": clean_title,
+            "description": clean_desc,
             "tags": tags,
             "categoryId": "25",
         },
@@ -549,20 +538,20 @@ def upload_video(youtube, mp4_path: str, title: str, description: str, tags: lis
     response = None
     while response is None:
         _, response = request.next_chunk()
-    print(f"Uploaded: {title} -> https://youtu.be/{response['id']}")
+    print(f"Uploaded: {clean_title} -> https://youtu.be/{response['id']}")
     return response["id"]
 
 
 def main():
     episode = load_episode()
-    nifty, sensex, sectors, movers, mode_label, use_weekly, now_ist = fetch_market_data()
-    short_script, daily_script = build_scripts(episode, nifty, sensex, sectors, movers, use_weekly, now_ist)
+    nifty, sensex, sectors, scan, mode_kind, mode_label, use_weekly, now_ist = fetch_market_data()
+    short_script, daily_script = build_scripts(episode, nifty, sensex, sectors, scan, mode_kind, use_weekly, now_ist)
 
     Path("short_script.txt").write_text(short_script + "\n", encoding="utf-8")
     Path("daily_script.txt").write_text(daily_script + "\n", encoding="utf-8")
 
-    render_chart_png(nifty, sensex, sectors, movers, mode_label, use_weekly, now_ist, "nifty_sensex_short.png", vertical=True)
-    render_chart_png(nifty, sensex, sectors, movers, mode_label, use_weekly, now_ist, "nifty_sensex_daily.png", vertical=False)
+    render_chart_png(nifty, sensex, sectors, scan, mode_label, use_weekly, now_ist, "nifty_sensex_short.png", vertical=True)
+    render_chart_png(nifty, sensex, sectors, scan, mode_label, use_weekly, now_ist, "nifty_sensex_daily.png", vertical=False)
 
     synth_voice(short_script, "short_voice.mp3")
     synth_voice(daily_script, "daily_voice.mp3")
@@ -573,18 +562,21 @@ def main():
     n_sign = "+" if nifty["diff"] >= 0 else ""
     s_sign = "+" if sensex["diff"] >= 0 else ""
     date_str = now_ist.strftime("%d %b %Y")
-    tag_type = "Weekend Recap" if now_ist.weekday() >= 5 else "Daily Briefing"
+    tag_type = {"weekend": "Weekend Recap", "preopen": "Pre-Open Recap", "holiday": "Holiday Recap"}.get(mode_kind, "Daily Briefing")
 
-    desc = (
+    base_desc = (
         f"Ep #{episode} — {mode_label}\n\n"
         f"NIFTY 50: {nifty['curr']:,.2f} ({n_sign}{nifty['diff']:,.2f} | {n_sign}{nifty['pct']:.2f}%)\n"
         f"  Open: {nifty['open']:,.2f} | High: {nifty['high']:,.2f} | Low: {nifty['low']:,.2f}\n\n"
         f"SENSEX: {sensex['curr']:,.2f} ({s_sign}{sensex['diff']:,.2f} | {s_sign}{sensex['pct']:.2f}%)\n"
         f"  Open: {sensex['open']:,.2f} | High: {sensex['high']:,.2f} | Low: {sensex['low']:,.2f}\n\n"
+        f"{format_scan_for_description(scan)}\n\n"
         "AI-narrated market briefing built with Yahoo Finance delayed/closing data. "
-        "For informational purposes only, not financial advice.\n"
-        "#Nifty50 #Sensex #StockMarketIndia #NSE #BSE"
+        "For informational purposes only, not financial advice.\n\n"
     )
+
+    short_hashes, short_tags = build_seo_metadata(scan, now_ist, mode="short")
+    daily_hashes, daily_tags = build_seo_metadata(scan, now_ist, mode="daily")
 
     if not (YT_CLIENT_ID and YT_CLIENT_SECRET and YT_REFRESH_TOKEN):
         print("One or more YouTube secrets missing — videos saved locally as artifacts.")
@@ -595,16 +587,16 @@ def main():
     upload_video(
         youtube,
         "nifty_sensex_short.mp4",
-        f"Nifty {nifty['curr']:,.0f} | Sensex {sensex['curr']:,.0f} — {date_str} {tag_type} #Shorts",
-        desc + " #Shorts",
-        ["Nifty 50", "Sensex", "Indian Stock Market", "NSE", "BSE", "Shorts"],
+        f"Nifty {nifty['curr']:,.0f} | Top 5 Up & Down — {date_str} {tag_type}",
+        base_desc + short_hashes,
+        short_tags,
     )
     upload_video(
         youtube,
         "nifty_sensex_daily.mp4",
-        f"Nifty 50 & Sensex {tag_type} | {date_str} (Ep #{episode})",
-        desc,
-        ["Nifty 50", "Sensex", "Indian Stock Market", "NSE", "BSE", "Stock Market Today"],
+        f"Nifty 50 & Sensex + 50-Stock Scan | {date_str} (Ep #{episode})",
+        base_desc + daily_hashes,
+        daily_tags,
     )
     save_episode(episode + 1)
 
